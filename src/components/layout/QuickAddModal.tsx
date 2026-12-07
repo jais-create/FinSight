@@ -263,7 +263,7 @@ export const QuickAddModal: React.FC = () => {
             </div>
             <div>
               <label className="block text-xs font-medium text-slate-300 mb-1">
-                Demo PAN *
+                PAN *
               </label>
               <input
                 required
@@ -275,7 +275,7 @@ export const QuickAddModal: React.FC = () => {
             </div>
             <div>
               <label className="block text-xs font-medium text-slate-300 mb-1">
-                Demo GSTIN (optional)
+                GSTIN (optional)
               </label>
               <input
                 value={cGstin}
@@ -583,7 +583,7 @@ export const QuickAddModal: React.FC = () => {
             </div>
             <div className="sm:col-span-2">
               <label className="block text-xs font-medium text-slate-300 mb-1">
-                Message (Simulated Delivery)
+                Message
               </label>
               <textarea
                 rows={3}

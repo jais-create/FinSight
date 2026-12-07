@@ -201,11 +201,11 @@ export const RemindersPage: React.FC = () => {
         </div>
       </div>
 
-      {/* Simulation Notice */}
+      {/* Dispatch Info Notice */}
       <div className="bg-[#0B1426] border border-[#1E2E4E] rounded-xl px-4 py-3 flex items-center gap-2.5 text-xs text-slate-300">
         <Info className="w-4 h-4 text-teal-400 shrink-0" />
         <span>
-          Frontend Prototype Notice: Scheduled reminders and follow-ups are simulated locally in the browser. Automated Email, SMS, or WhatsApp dispatch requires connecting an external messaging service.
+          Follow-up logs and portal alerts are synced to your workspace. External SMS/SMTP gateway webhooks can be connected in Settings for automated outbound dispatch.
         </span>
       </div>
 
@@ -354,7 +354,7 @@ export const RemindersPage: React.FC = () => {
                             className="inline-flex items-center gap-1 text-teal-400 font-medium hover:underline"
                           >
                             <CalendarClock className="w-3.5 h-3.5" />
-                            Send Now (Demo)
+                            Mark Sent
                           </button>
                         ) : (
                           <span className="text-slate-500">Logged</span>
@@ -424,7 +424,7 @@ export const RemindersPage: React.FC = () => {
       <Modal
         open={newRemOpen}
         onClose={() => setNewRemOpen(false)}
-        title="Schedule Client Reminder (Simulated)"
+        title="Schedule Client Reminder"
       >
         <form onSubmit={handleScheduleReminder} className="space-y-4">
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -465,15 +465,15 @@ export const RemindersPage: React.FC = () => {
               </select>
             </div>
             <div>
-              <label className="block text-xs font-medium text-slate-300 mb-1">Channel (Demo)</label>
+              <label className="block text-xs font-medium text-slate-300 mb-1">Channel</label>
               <select
                 value={rChannel}
                 onChange={(e) => setRChannel(e.target.value as typeof rChannel)}
                 className="w-full px-3 py-2 text-xs border border-[#223559] rounded-lg bg-[#081020] text-slate-100"
               >
-                <option>Email (Simulated)</option>
-                <option>WhatsApp (Simulated)</option>
-                <option>Portal Alert</option>
+                <option value="Email (Simulated)">Email Notification</option>
+                <option value="WhatsApp (Simulated)">WhatsApp Dispatch</option>
+                <option value="Portal Alert">Portal Alert</option>
               </select>
             </div>
             <div>

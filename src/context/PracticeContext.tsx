@@ -7,6 +7,7 @@ import {
 } from 'firebase/auth';
 import {
   collection,
+  deleteDoc,
   doc,
   getDoc,
   getDocs,
@@ -192,8 +193,12 @@ interface PracticeContextValue {
   triggerSimulatedReminder: (id: string) => void;
   addCommunication: (log: Omit<CommunicationLog, 'id' | 'timestamp'>) => void;
 
-  // Financial record additions (e.g. from AI Scanner)
+  // Financial record additions & deletions
   addFinancialRecord: (rec: Omit<FinancialSummaryRecord, 'id'>) => void;
+  deleteFinancialRecord: (id: string) => Promise<void>;
+  deleteAllFinancialRecords: () => Promise<void>;
+  deleteDocument: (id: string) => Promise<void>;
+  deleteClient: (id: string) => Promise<void>;
 
   // Settings & Employees
   updateSettings: (patch: Partial<FirmSettings>) => void;
@@ -1897,6 +1902,91 @@ export const PracticeProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     return { doc: newDoc, createdTaskId: taskId };
   };
 
+  const deleteFinancialRecord = async (id: string) => {
+    if (!firmUid) return;
+    const path = `firms/${firmUid}/financialRecords/${id}`;
+    try {
+      await deleteDoc(doc(db, 'firms', firmUid, 'financialRecords', id));
+      addToast('Record deleted', 'Financial entry removed from Firestore.', 'info');
+    } catch (err) {
+      handleFirestoreError(err, OperationType.DELETE, path);
+    }
+  };
+
+  const deleteAllFinancialRecords = async () => {
+    if (!firmUid) return;
+    try {
+      const snap = await getDocs(
+        query(collection(db, 'firms', firmUid, 'financialRecords'), where('ownerUid', '==', firmUid))
+      );
+      const refs = snap.docs.map((d) => d.ref);
+      for (let i = 0; i < refs.length; i += 400) {
+        const batch = writeBatch(db);
+        refs.slice(i, i + 400).forEach((ref) => batch.delete(ref));
+        await batch.commit();
+      }
+      addToast('Financial records cleared', `Removed ${refs.length} financial record(s) from Firestore.`, 'info');
+    } catch (err) {
+      handleFirestoreError(err, OperationType.DELETE, `firms/${firmUid}/financialRecords`);
+    }
+  };
+
+  const deleteDocument = async (id: string) => {
+    if (!firmUid) return;
+    const path = `firms/${firmUid}/documents/${id}`;
+    try {
+      await deleteDoc(doc(db, 'firms', firmUid, 'documents', id));
+      addToast('Document deleted', 'Document removed from Document Vault.', 'info');
+    } catch (err) {
+      handleFirestoreError(err, OperationType.DELETE, path);
+    }
+  };
+
+  const deleteClient = async (id: string) => {
+    if (!firmUid) return;
+    const clientLinkedCollections = [
+      'documents',
+      'complianceTasks',
+      'staffTasks',
+      'docRequests',
+      'notifications',
+      'reminders',
+      'communications',
+      'validationIssues',
+      'crossComparisons',
+      'financialRecords',
+      'anomalies',
+      'activities',
+    ];
+
+    try {
+      const refsToDelete = [doc(db, 'firms', firmUid, 'clients', id)];
+      for (const colName of clientLinkedCollections) {
+        const snap = await getDocs(
+          query(
+            collection(db, 'firms', firmUid, colName),
+            where('ownerUid', '==', firmUid),
+            where('clientId', '==', id)
+          )
+        );
+        snap.docs.forEach((d) => refsToDelete.push(d.ref));
+      }
+
+      for (let i = 0; i < refsToDelete.length; i += 400) {
+        const batch = writeBatch(db);
+        refsToDelete.slice(i, i + 400).forEach((ref) => batch.delete(ref));
+        await batch.commit();
+      }
+
+      if (selectedClientId === id) {
+        setSelectedClientId(null);
+      }
+      addToast('Client deleted', 'Client and all linked records removed from Firestore.', 'info');
+    } catch (err) {
+      handleFirestoreError(err, OperationType.DELETE, `firms/${firmUid}/clients/${id}`);
+    }
+  };
+
   const resetDemoData = () => {
     if (!firmUid) return;
     const subCollections = [
@@ -1917,17 +2007,24 @@ export const PracticeProvider: React.FC<{ children: React.ReactNode }> = ({ chil
 
     void (async () => {
       try {
-        const batch = writeBatch(db);
+        const refsToDelete: Array<ReturnType<typeof doc>> = [];
         for (const colName of subCollections) {
           const snap = await getDocs(
             query(collection(db, 'firms', firmUid, colName), where('ownerUid', '==', firmUid))
           );
-          snap.docs.forEach((d) => batch.delete(d.ref));
+          snap.docs.forEach((d) => refsToDelete.push(d.ref));
         }
-        await batch.commit();
+
+        for (let i = 0; i < refsToDelete.length; i += 400) {
+          const batch = writeBatch(db);
+          refsToDelete.slice(i, i + 400).forEach((ref) => batch.delete(ref));
+          await batch.commit();
+        }
+
+        setSelectedClientId(null);
         addToast(
           'Workspace cleared',
-          'All practice collections cleared from Firestore. Firm settings and staff profile preserved.',
+          `Cleared ${refsToDelete.length} record(s) from Firestore. Firm settings and team profile preserved.`,
           'info'
         );
       } catch (err) {
@@ -2031,6 +2128,10 @@ export const PracticeProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         triggerSimulatedReminder,
         addCommunication,
         addFinancialRecord,
+        deleteFinancialRecord,
+        deleteAllFinancialRecords,
+        deleteDocument,
+        deleteClient,
         updateSettings,
         addEmployee,
         updateEmployee,

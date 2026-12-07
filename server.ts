@@ -96,9 +96,9 @@ async function generateWithFallback(
     waitBeforeMs: number;
     timeoutMs: number;
   }> = [
-    { model: 'gemini-4-hydrogen', thinkingLevel: params.thinkingLevel, waitBeforeMs: 0, timeoutMs: 8500 },
-    { model: 'gemini-3.1-flash-lite', thinkingLevel: ThinkingLevel.LOW, waitBeforeMs: 150, timeoutMs: 20000 },
-    { model: 'gemini-3.1-flash-lite', thinkingLevel: ThinkingLevel.MINIMAL, waitBeforeMs: 400, timeoutMs: 20000 },
+    { model: 'gemini-4-hydrogen', thinkingLevel: params.thinkingLevel, waitBeforeMs: 0, timeoutMs: 30000 },
+    { model: 'gemini-3.1-flash-lite', thinkingLevel: ThinkingLevel.LOW, waitBeforeMs: 150, timeoutMs: 25000 },
+    { model: 'gemini-3.1-flash-lite', thinkingLevel: ThinkingLevel.MINIMAL, waitBeforeMs: 400, timeoutMs: 25000 },
   ];
 
   let lastErr: unknown;
@@ -163,14 +163,16 @@ async function generateWithFallback(
     } catch (err) {
       lastErr = err;
       const retryable = isRetryableError(err) || (err instanceof Error && err.message.includes('empty response'));
-      console.warn(
-        `[Gemini attempt ${i + 1}/${attempts.length} via ${attempt.model}] Failed: ${extractReadableError(err)}`
-      );
       if (!retryable && i >= 1) {
         const msg = extractReadableError(err).toLowerCase();
         if (!msg.includes('not found') && !msg.includes('unsupported')) {
           throw err;
         }
+      }
+      if (i < attempts.length - 1) {
+        console.info(
+          `[Gemini fallback] ${attempt.model} unavailable (${extractReadableError(err).slice(0, 120)}); retrying with ${attempts[i + 1].model}.`
+        );
       }
     } finally {
       clearTimeout(timer);
@@ -526,7 +528,7 @@ async function startServer() {
       const result = await generateWithFallback(ai, {
         contents: historyParts,
         systemInstruction: COPILOT_SYSTEM_INSTRUCTION,
-        thinkingLevel: attachment ? ThinkingLevel.MEDIUM : ThinkingLevel.LOW,
+        thinkingLevel: ThinkingLevel.LOW,
         tools: [{ functionDeclarations: COPILOT_ACTION_DECLARATIONS }],
       });
 
@@ -594,7 +596,7 @@ Verify GST/tax arithmetic: ONLY add entries to anomaliesDetected if there is an 
       const result = await generateWithFallback(ai, {
         contents: [{ role: 'user', parts }],
         systemInstruction: COPILOT_SYSTEM_INSTRUCTION,
-        thinkingLevel: ThinkingLevel.MEDIUM,
+        thinkingLevel: ThinkingLevel.LOW,
         responseMimeType: 'application/json',
         responseSchema: {
           type: Type.OBJECT,
@@ -675,6 +677,118 @@ Verify GST/tax arithmetic: ONLY add entries to anomaliesDetected if there is an 
     } catch (err) {
       const message = extractReadableError(err);
       console.error('[/api/copilot/extract-document] Error:', message);
+      return res.status(502).json({ error: message });
+    }
+  });
+
+  app.post('/api/financial/predict', async (req, res) => {
+    const ai = getGeminiClient();
+    if (!ai) {
+      return res.status(503).json({
+        error:
+          'GEMINI_API_KEY is not configured on the server. Add GEMINI_API_KEY in Settings > Secrets to generate AI Profit/Loss predictions.',
+      });
+    }
+
+    try {
+      const { companies, financialYear } = (req.body || {}) as {
+        companies?: unknown[];
+        financialYear?: string;
+      };
+
+      if (!Array.isArray(companies) || companies.length === 0) {
+        return res.status(400).json({ error: 'At least one company payload is required for prediction.' });
+      }
+
+      const boundedCompanies = companies.slice(0, 30);
+
+      const result = await generateWithFallback(ai, {
+        contents: [
+          {
+            role: 'user',
+            parts: [
+              {
+                text: `Analyze the following companies for ${financialYear || 'the active financial year'} and produce a current Profit/Loss verdict and a next-quarter Future Profit/Loss Prediction for EACH company strictly grounded in the supplied figures.\n\nCOMPANIES_FINANCIAL_INPUT (JSON):\n${JSON.stringify(boundedCompanies)}`,
+              },
+            ],
+          },
+        ],
+        systemInstruction: `You are FinSight's Financial Analytics Engine for A Y & COMPANY – Chartered Accountants.
+Rules:
+1. Evaluate EVERY company in COMPANIES_FINANCIAL_INPUT using ONLY the provided revenue, expenses, netProfit, monthlySeries, openAnomaliesCount, and overdueTasksCount. Never fabricate external metrics.
+2. For each company:
+   - Set currentVerdict strictly from its actual totals: "Profit" (netProfit > 0), "Loss" (netProfit < 0), "Break-Even" (netProfit == 0 and activity > 0), or "Insufficient Data" (revenue == 0 and expenses == 0).
+   - Predict futurePrediction ("Predicted Profit", "Predicted Loss", "Break-Even / Uncertain", or "Insufficient Data") for the next quarter based on monthly revenue vs expense trajectory, margin buffer, and risk factors.
+   - Provide projectedNextQuarterNet as a numeric INR estimate (positive for profit, negative for loss, 0 if insufficient data).
+   - Provide a concise 1-sentence trendSignal, 2-3 short keyDrivers, and 1 actionable CA recommendation.
+3. Frame predictions clearly as automated analytical projections based on recorded data, not formal statutory advice.`,
+        thinkingLevel: ThinkingLevel.LOW,
+        responseMimeType: 'application/json',
+        responseSchema: {
+          type: Type.OBJECT,
+          properties: {
+            firmOutlookSummary: { type: Type.STRING },
+            predictions: {
+              type: Type.ARRAY,
+              items: {
+                type: Type.OBJECT,
+                properties: {
+                  clientId: { type: Type.STRING },
+                  clientName: { type: Type.STRING },
+                  currentVerdict: {
+                    type: Type.STRING,
+                    enum: ['Profit', 'Loss', 'Break-Even', 'Insufficient Data'],
+                  },
+                  futurePrediction: {
+                    type: Type.STRING,
+                    enum: [
+                      'Predicted Profit',
+                      'Predicted Loss',
+                      'Break-Even / Uncertain',
+                      'Insufficient Data',
+                    ],
+                  },
+                  projectedNextQuarterNet: { type: Type.NUMBER },
+                  confidence: {
+                    type: Type.STRING,
+                    enum: ['High', 'Medium', 'Low'],
+                  },
+                  trendSignal: { type: Type.STRING },
+                  keyDrivers: {
+                    type: Type.ARRAY,
+                    items: { type: Type.STRING },
+                  },
+                  recommendedAction: { type: Type.STRING },
+                },
+                required: [
+                  'clientId',
+                  'clientName',
+                  'currentVerdict',
+                  'futurePrediction',
+                  'projectedNextQuarterNet',
+                  'confidence',
+                  'trendSignal',
+                  'keyDrivers',
+                  'recommendedAction',
+                ],
+              },
+            },
+          },
+          required: ['firmOutlookSummary', 'predictions'],
+        },
+      });
+
+      const cleanedJson = result.text
+        .trim()
+        .replace(/^```(?:json)?\s*/i, '')
+        .replace(/\s*```$/i, '')
+        .trim();
+
+      const forecast = JSON.parse(cleanedJson);
+      return res.json({ forecast, modelUsed: result.modelUsed });
+    } catch (err) {
+      const message = extractReadableError(err);
+      console.error('[/api/financial/predict] Error:', message);
       return res.status(502).json({ error: message });
     }
   });

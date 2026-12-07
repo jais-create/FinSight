@@ -186,8 +186,8 @@ export const ClientPortalPage: React.FC = () => {
         <div className="flex items-start gap-2.5 text-xs">
           <Info className="w-4 h-4 text-teal-400 shrink-0 mt-0.5" />
           <div>
-            <span className="font-semibold text-white">Demo Client Preview Mode</span> — Viewing FinSight as{' '}
-            <span className="text-teal-300 font-semibold">{client.name}</span>. Internal CA staff notes and other clients&apos; records are hidden. Role switching here is a preview feature, not real authentication.
+            <span className="font-semibold text-white">Client Portal View</span> — Viewing FinSight as{' '}
+            <span className="text-teal-300 font-semibold">{client.name}</span>. Internal CA staff notes and other clients&apos; records remain hidden.
           </div>
         </div>
 

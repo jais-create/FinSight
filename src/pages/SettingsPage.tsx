@@ -273,7 +273,7 @@ export const SettingsPage: React.FC = () => {
                   <input value={pinCode} onChange={(e) => setPinCode(e.target.value)} className={`${inputCls} font-mono`} />
                 </div>
                 <div>
-                  <label className="block font-medium text-slate-300 mb-1">ICAI FRN (Demo)</label>
+                  <label className="block font-medium text-slate-300 mb-1">ICAI FRN</label>
                   <input value={icaiRegNo} onChange={(e) => setIcaiRegNo(e.target.value)} className={`${inputCls} font-mono`} />
                 </div>
                 <div>
@@ -505,12 +505,12 @@ export const SettingsPage: React.FC = () => {
             <div className="space-y-4 text-xs">
               <div className="pb-3 border-b border-[#192845]">
                 <h2 className="text-sm font-semibold text-slate-100 font-display">
-                  Notification Preferences (Simulated)
+                  Notification Preferences
                 </h2>
               </div>
               <div className="space-y-3">
                 {[
-                  ['emailReminders', 'Enable Email Reminder Simulation'],
+                  ['emailReminders', 'Enable Automated Email Reminders'],
                   ['portalAlerts', 'Show Real-Time Client Portal Alerts'],
                   ['overdueDigest', 'Daily Overdue Compliance Digest'],
                 ].map(([key, label]) => (

@@ -31,61 +31,36 @@ interface ExtractionField {
   missingWarning?: string;
 }
 
-const SAMPLE_TEMPLATES: Record<
-  ScannerDocType,
-  { fileName: string; fields: ExtractionField[]; warnings: string[] }
-> = {
-  'Tax Invoice': {
-    fileName: 'Sample_B2B_Tax_Invoice_Jaipur_Steel.pdf',
-    warnings: [
-      'Supplier State Code matches Rajasthan (08); confirm IGST is ₹0 for intra-state supply.',
-      'AI-extracted values are provisional and require CA review before GST return posting.',
-    ],
-    fields: [
-      { key: 'supplierName', label: 'Supplier Name', value: 'Jaipur Precision Steels Pvt Ltd (Demo)', confidence: 98 },
-      { key: 'supplierGstin', label: 'Supplier GSTIN', value: '08AAECJ0041M1Z2', confidence: 96 },
-      { key: 'customerName', label: 'Customer Name', value: 'ABC Private Limited', confidence: 99 },
-      { key: 'customerGstin', label: 'Customer GSTIN', value: '08AABCA0001D1Z5', confidence: 97 },
-      { key: 'invoiceNumber', label: 'Invoice Number', value: 'JPS/26-27/0842', confidence: 95 },
-      { key: 'invoiceDate', label: 'Invoice Date', value: '2026-11-12', confidence: 94 },
-      { key: 'taxableValue', label: 'Taxable Value (INR)', value: '185000', confidence: 98 },
-      { key: 'cgst', label: 'CGST (9%)', value: '16650', confidence: 97 },
-      { key: 'sgst', label: 'SGST (9%)', value: '16650', confidence: 97 },
-      { key: 'igst', label: 'IGST', value: '0', confidence: 99 },
-      { key: 'totalAmount', label: 'Total Invoice Amount (INR)', value: '218300', confidence: 98 },
-    ],
-  },
-  'Bank Statement': {
-    fileName: 'Sample_HDFC_Current_Account_Oct2026.pdf',
-    warnings: [
-      'Account number automatically masked for confidentiality.',
-      '2 narration lines flagged for manual ledger classification.',
-    ],
-    fields: [
-      { key: 'accountHolder', label: 'Account Holder', value: 'ABC Private Limited', confidence: 99 },
-      { key: 'bankName', label: 'Bank Name', value: 'HDFC Bank Ltd — Sitapura Branch', confidence: 98 },
-      { key: 'accountNumber', label: 'Account Number (Masked)', value: 'XXXX-XXXX-4918', confidence: 99 },
-      { key: 'statementPeriod', label: 'Statement Period', value: '01 Oct 2026 – 31 Oct 2026', confidence: 97 },
-      { key: 'openingBalance', label: 'Opening Balance (INR)', value: '1245600', confidence: 95 },
-      { key: 'closingBalance', label: 'Closing Balance (INR)', value: '1682450', confidence: 95 },
-      { key: 'transactionCount', label: 'Transaction Count', value: '118', confidence: 92 },
-    ],
-  },
-  'PAN / GST Certificate': {
-    fileName: 'Sample_GST_REG06_Certificate.pdf',
-    warnings: [
-      'Sensitive tax identifiers masked in preview; confirm full ID against MCA/GST portal.',
-    ],
-    fields: [
-      { key: 'legalName', label: 'Legal Name of Business', value: 'Greenfield Industries Pvt Ltd', confidence: 99 },
-      { key: 'tradeName', label: 'Trade Name', value: 'Greenfield Packaging', confidence: 96 },
-      { key: 'panMasked', label: 'PAN (Masked)', value: 'AAB••••06M', confidence: 98 },
-      { key: 'gstinMasked', label: 'GSTIN (Masked)', value: '08AAB••••06M1Z7', confidence: 97 },
-      { key: 'constitution', label: 'Constitution of Business', value: 'Private Limited Company', confidence: 99 },
-      { key: 'regDate', label: 'Date of Registration', value: '2017-07-01', confidence: 94 },
-      { key: 'jurisdiction', label: 'State / Jurisdiction', value: 'Rajasthan — Jaipur Ward 4', confidence: 91 },
-    ],
-  },
+const MANUAL_FIELD_TEMPLATES: Record<ScannerDocType, Array<{ key: string; label: string }>> = {
+  'Tax Invoice': [
+    { key: 'partyName', label: 'Supplier / Issuer Name' },
+    { key: 'counterpartyName', label: 'Customer / Recipient Name' },
+    { key: 'gstin', label: 'GSTIN' },
+    { key: 'pan', label: 'PAN' },
+    { key: 'invoiceOrRefNo', label: 'Invoice Number' },
+    { key: 'documentDate', label: 'Invoice Date' },
+    { key: 'period', label: 'Billing Period' },
+    { key: 'taxableValue', label: 'Taxable Value (INR)' },
+    { key: 'cgst', label: 'CGST (INR)' },
+    { key: 'sgst', label: 'SGST (INR)' },
+    { key: 'igst', label: 'IGST (INR)' },
+    { key: 'totalAmount', label: 'Total Invoice Amount (INR)' },
+  ],
+  'Bank Statement': [
+    { key: 'partyName', label: 'Account Holder' },
+    { key: 'counterpartyName', label: 'Bank Name & Branch' },
+    { key: 'invoiceOrRefNo', label: 'Account Number' },
+    { key: 'period', label: 'Statement Period' },
+    { key: 'taxableValue', label: 'Opening Balance (INR)' },
+    { key: 'totalAmount', label: 'Closing Balance (INR)' },
+  ],
+  'PAN / GST Certificate': [
+    { key: 'partyName', label: 'Legal Business / Individual Name' },
+    { key: 'counterpartyName', label: 'Trade Name' },
+    { key: 'pan', label: 'PAN' },
+    { key: 'gstin', label: 'GSTIN' },
+    { key: 'documentDate', label: 'Registration Date' },
+  ],
 };
 
 function resolveScannerMimeType(file: File): string {
@@ -273,7 +248,7 @@ export const AiScannerPage: React.FC = () => {
   };
 
   const [scanResult, setScanResult] = useState<{
-    mode: 'sample' | 'gemini-live' | 'manual';
+    mode: 'gemini-live' | 'manual';
     docType: ScannerDocType;
     fileName: string;
     previewUrl?: string;
@@ -285,26 +260,15 @@ export const AiScannerPage: React.FC = () => {
     livePayload?: ExtractedDocumentPayload;
   } | null>(null);
 
-  const runSampleScan = (typeOverride?: ScannerDocType) => {
-    const activeType = typeOverride ?? docType;
-    setApiError(null);
+  const clearCurrentScan = () => {
+    if (blobUrlRef.current) {
+      URL.revokeObjectURL(blobUrlRef.current);
+      blobUrlRef.current = null;
+    }
+    setScanResult(null);
     setUploadedFileName(null);
     setLastUploadedFile(null);
-    setIsScanning(true);
-    setScanResult(null);
-
-    setTimeout(() => {
-      const tpl = SAMPLE_TEMPLATES[activeType];
-      setScanResult({
-        mode: 'sample',
-        docType: activeType,
-        fileName: tpl.fileName,
-        fields: tpl.fields.map((f) => ({ ...f })),
-        warnings: tpl.warnings,
-        caApproved: false,
-      });
-      setIsScanning(false);
-    }, 450);
+    setApiError(null);
   };
 
   const handleUserFileSelected = async (file: File | null) => {
@@ -468,10 +432,10 @@ export const AiScannerPage: React.FC = () => {
       const msg = err instanceof Error ? err.message : 'Unable to extract document.';
       setApiError(msg);
 
-      const blankFields = SAMPLE_TEMPLATES[docType].fields.map((f) => ({
-        ...f,
+      const blankFields: ExtractionField[] = MANUAL_FIELD_TEMPLATES[docType].map((f) => ({
+        key: f.key,
+        label: f.label,
         value: '',
-        confidence: undefined,
         missingWarning: 'Manual entry required (live AI extraction unavailable)',
       }));
 
@@ -598,15 +562,17 @@ export const AiScannerPage: React.FC = () => {
     });
 
     if (scanResult.docType === 'Tax Invoice' && taxable > 0) {
+      const isSales = mappedCategory === 'Sales Invoices';
+      const periodLabel = (scanResult.livePayload?.period || 'Nov 2026').trim().slice(0, 40) || 'Nov 2026';
       addFinancialRecord({
         clientId,
         financialYear: fy,
-        month: 'Nov 2026',
+        month: periodLabel,
         sourceType: scanResult.caApproved
           ? 'Finalized Accounting Record'
           : 'Document-Extracted (Provisional)',
-        revenue: 0,
-        expenses: taxable,
+        revenue: isSales ? taxable : 0,
+        expenses: isSales ? 0 : taxable,
         taxableValue: taxable,
         cgst,
         sgst,
@@ -683,7 +649,7 @@ export const AiScannerPage: React.FC = () => {
             AI Document Scanner &amp; Verification Workbench
           </h1>
           <p className="text-xs text-slate-400 mt-0.5">
-            Live verbatim Gemini extraction or synthetic template verification with GST arithmetic check &amp; CA sign-off
+            Live verbatim Gemini AI extraction with GST arithmetic verification &amp; CA sign-off
           </p>
         </div>
         <div className="flex items-center gap-2 shrink-0 flex-wrap">
@@ -707,15 +673,6 @@ export const AiScannerPage: React.FC = () => {
           >
             <Bot className="w-4 h-4 text-teal-400" />
             Extract in Copilot
-          </button>
-          <button
-            type="button"
-            onClick={() => runSampleScan()}
-            disabled={isScanning}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-slate-200 bg-[#101C33] hover:bg-[#172848] border border-[#243B63] rounded-lg whitespace-nowrap disabled:opacity-60 transition-colors"
-          >
-            <ScanLine className="w-4 h-4 text-teal-400" />
-            Run Sample Demo
           </button>
         </div>
       </div>
@@ -1130,6 +1087,14 @@ export const AiScannerPage: React.FC = () => {
                 <Zap className="w-3.5 h-3.5" />
                 Run Document-to-Action
               </button>
+              <button
+                type="button"
+                onClick={clearCurrentScan}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-300 bg-[#081020] hover:bg-[#101C33] border border-[#223559] rounded-lg transition-colors"
+              >
+                <X className="w-3.5 h-3.5" />
+                Clear Scan
+              </button>
             </div>
           </div>
 
@@ -1166,8 +1131,7 @@ export const AiScannerPage: React.FC = () => {
                   className="bg-[#0B1426] border border-[#1E2E4E] rounded-lg p-5 w-full text-[11px] text-slate-300 space-y-4 origin-top transition-transform"
                   style={{ transform: `scale(${zoom / 100})` }}
                 >
-                  {scanResult.mode !== 'sample' ? (
-                    <div className="space-y-3">
+                  <div className="space-y-3">
                       <div className="flex items-center justify-between border-b border-[#1E2E4E] pb-2">
                         <div>
                           <div className="text-[10px] font-mono uppercase tracking-wider text-teal-400">
@@ -1233,165 +1197,7 @@ export const AiScannerPage: React.FC = () => {
                           </p>
                         </div>
                       )}
-                    </div>
-                  ) : scanResult.docType === 'Tax Invoice' ? (
-                    <>
-                      <div className="flex justify-between border-b border-[#1E2E4E] pb-3">
-                        <div>
-                          <div className={`font-bold text-xs text-slate-100 ${highlightRing('supplierName')}`}>
-                            Jaipur Precision Steels Pvt Ltd (Demo)
-                          </div>
-                          <div className="text-slate-400">Sitapura Industrial Area, Jaipur · Rajasthan (08)</div>
-                          <div className={`font-mono mt-0.5 text-slate-300 ${highlightRing('supplierGstin')}`}>
-                            GSTIN: 08AAECJ0041M1Z2
-                          </div>
-                        </div>
-                        <div className="text-right">
-                          <div className="font-bold text-teal-400 text-xs">TAX INVOICE</div>
-                          <div className={`font-mono mt-1 ${highlightRing('invoiceNumber')}`}>
-                            No: JPS/26-27/0842
-                          </div>
-                          <div className={`font-mono ${highlightRing('invoiceDate')}`}>
-                            Date: 2026-11-12
-                          </div>
-                        </div>
-                      </div>
-
-                      <div className="border-b border-[#1E2E4E] pb-2.5">
-                        <div className="text-slate-500">Billed To:</div>
-                        <div className={`font-semibold text-slate-100 ${highlightRing('customerName')}`}>
-                          ABC Private Limited
-                        </div>
-                        <div className={`font-mono text-slate-300 ${highlightRing('customerGstin')}`}>
-                          GSTIN: 08AABCA0001D1Z5
-                        </div>
-                      </div>
-
-                      <table className="w-full text-left border-collapse">
-                        <thead>
-                          <tr className="border-b border-[#1E2E4E] text-slate-400">
-                            <th className="py-1">Item / HSN 7208</th>
-                            <th className="py-1 text-right">Amount (₹)</th>
-                          </tr>
-                        </thead>
-                        <tbody className="divide-y divide-[#15223C] font-mono">
-                          <tr>
-                            <td className="py-1.5 font-sans">Cold Rolled Steel Sheets (Batch B-12)</td>
-                            <td className={`py-1.5 text-right ${highlightRing('taxableValue')}`}>
-                              1,85,000.00
-                            </td>
-                          </tr>
-                          <tr>
-                            <td className="py-1.5 font-sans">CGST @ 9%</td>
-                            <td className={`py-1.5 text-right ${highlightRing('cgst')}`}>
-                              16,650.00
-                            </td>
-                          </tr>
-                          <tr>
-                            <td className="py-1.5 font-sans">SGST @ 9%</td>
-                            <td className={`py-1.5 text-right ${highlightRing('sgst')}`}>
-                              16,650.00
-                            </td>
-                          </tr>
-                          <tr>
-                            <td className="py-1.5 font-sans">IGST @ 0%</td>
-                            <td className={`py-1.5 text-right ${highlightRing('igst')}`}>0.00</td>
-                          </tr>
-                          <tr className="font-bold text-slate-100 border-t border-[#263C66]">
-                            <td className="py-2 font-sans">Grand Total</td>
-                            <td className={`py-2 text-right text-teal-400 ${highlightRing('totalAmount')}`}>
-                              2,18,300.00
-                            </td>
-                          </tr>
-                        </tbody>
-                      </table>
-                    </>
-                  ) : scanResult.docType === 'Bank Statement' ? (
-                    <>
-                      <div className="flex justify-between border-b border-[#1E2E4E] pb-3">
-                        <div>
-                          <div className={`font-bold text-xs text-sky-400 ${highlightRing('bankName')}`}>
-                            HDFC Bank Ltd — Sitapura Branch
-                          </div>
-                          <div className={`font-semibold mt-0.5 text-slate-100 ${highlightRing('accountHolder')}`}>
-                            ABC Private Limited
-                          </div>
-                        </div>
-                        <div className="text-right font-mono">
-                          <div className={highlightRing('accountNumber')}>A/C: XXXX-XXXX-4918</div>
-                          <div className={highlightRing('statementPeriod')}>
-                            01 Oct 2026 – 31 Oct 2026
-                          </div>
-                        </div>
-                      </div>
-                      <div className="grid grid-cols-3 gap-2 bg-[#081020] border border-[#192845] p-2.5 rounded font-mono">
-                        <div>
-                          <div className="text-slate-400 font-sans">Opening Bal</div>
-                          <div className={`font-semibold text-slate-100 ${highlightRing('openingBalance')}`}>
-                            ₹12,45,600
-                          </div>
-                        </div>
-                        <div>
-                          <div className="text-slate-400 font-sans">Transactions</div>
-                          <div className={`font-semibold text-slate-100 ${highlightRing('transactionCount')}`}>
-                            118 entries
-                          </div>
-                        </div>
-                        <div>
-                          <div className="text-slate-400 font-sans">Closing Bal</div>
-                          <div className={`font-semibold text-teal-400 ${highlightRing('closingBalance')}`}>
-                            ₹16,82,450
-                          </div>
-                        </div>
-                      </div>
-                      <div className="space-y-1.5 font-mono text-[10px] text-slate-400 border-t border-[#192845] pt-2">
-                        <div className="flex justify-between">
-                          <span>04 Oct · NEFT INWARD RAJASTHAN INFRA</span>
-                          <span className="text-emerald-400">+₹4,20,000</span>
-                        </div>
-                        <div className="flex justify-between">
-                          <span>11 Oct · RTGS SUPPLIER SETTLEMENT</span>
-                          <span className="text-rose-400">-₹1,85,400</span>
-                        </div>
-                        <div className="flex justify-between">
-                          <span>20 Oct · GST PMT-06 CHALLAN DEBIT</span>
-                          <span className="text-rose-400">-₹1,12,800</span>
-                        </div>
-                      </div>
-                    </>
-                  ) : (
-                    <>
-                      <div className="border-b border-[#1E2E4E] pb-3 text-center">
-                        <div className="font-bold text-xs text-sky-400">
-                          FORM GST REG-06 · REGISTRATION CERTIFICATE (DEMO)
-                        </div>
-                      </div>
-                      <div className="space-y-2">
-                        <div className={highlightRing('legalName')}>
-                          <span className="text-slate-400">Legal Name:</span>{' '}
-                          <strong className="text-slate-100">Greenfield Industries Pvt Ltd</strong>
-                        </div>
-                        <div className={highlightRing('tradeName')}>
-                          <span className="text-slate-400">Trade Name:</span> Greenfield Packaging
-                        </div>
-                        <div className={`font-mono ${highlightRing('gstinMasked')}`}>
-                          <span className="text-slate-400 font-sans">GSTIN:</span> 08AAB••••06M1Z7
-                        </div>
-                        <div className={`font-mono ${highlightRing('panMasked')}`}>
-                          <span className="text-slate-400 font-sans">PAN:</span> AAB••••06M
-                        </div>
-                        <div className={highlightRing('constitution')}>
-                          <span className="text-slate-400">Constitution:</span> Private Limited Company
-                        </div>
-                        <div className={highlightRing('regDate')}>
-                          <span className="text-slate-400">Effective Date:</span> 2017-07-01
-                        </div>
-                        <div className={highlightRing('jurisdiction')}>
-                          <span className="text-slate-400">Jurisdiction:</span> Rajasthan — Jaipur Ward 4
-                        </div>
-                      </div>
-                    </>
-                  )}
+                  </div>
                 </div>
               </div>
             </div>

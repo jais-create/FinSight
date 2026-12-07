@@ -316,7 +316,7 @@ export const CompliancePage: React.FC = () => {
                   <th className="py-3 px-4">Client</th>
                   <th className="py-3 px-4">Compliance Task</th>
                   <th className="py-3 px-4">FY</th>
-                  <th className="py-3 px-4">Due Date (Demo)</th>
+                  <th className="py-3 px-4">Due Date</th>
                   <th className="py-3 px-4">Assigned Staff</th>
                   <th className="py-3 px-4">Priority</th>
                   <th className="py-3 px-4">Status</th>
