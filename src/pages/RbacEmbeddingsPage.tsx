@@ -41,6 +41,14 @@ interface PredictionResult {
   };
 }
 
+interface StoredVectorItem {
+  id: string;
+  document_id: number;
+  metadata: Record<string, unknown>;
+  text_preview: string;
+  vector_preview: string;
+}
+
 export const RbacEmbeddingsPage: React.FC = () => {
   const { rbacRole: ctxRole, rbacToken: ctxToken } = usePractice();
   const [token, setToken] = useState<string | null>(ctxToken);
@@ -59,8 +67,30 @@ export const RbacEmbeddingsPage: React.FC = () => {
       setActiveUsername(ctxRole);
       setAuthStatus(`Synced active FinSight session (role: ${ctxRole}) via ${RBAC_API_BASE}`);
       void fetchFinSightRecords(ctxToken);
+      void fetchStoredVectors(ctxToken);
     }
   }, [ctxToken, ctxRole]);
+
+  const fetchStoredVectors = async (overrideToken?: string | null) => {
+    const activeToken = overrideToken !== undefined ? overrideToken : token;
+    if (!activeToken) {
+      setStoredVectors([]);
+      return;
+    }
+    try {
+      const res = await fetch(`${RBAC_API_BASE}/embeddings?limit=15`, {
+        headers: { Authorization: `Bearer ${activeToken}` },
+      });
+      if (res.ok) {
+        const data = await res.json();
+        setStoredVectors(data.items || []);
+      } else {
+        setStoredVectors([]);
+      }
+    } catch {
+      setStoredVectors([]);
+    }
+  };
 
   const [records, setRecords] = useState<AppRecord[]>([]);
   const [recordsStatus, setRecordsStatus] = useState<string>('Click a role above to load FinSight records via FastAPI RBAC.');
@@ -72,6 +102,7 @@ export const RbacEmbeddingsPage: React.FC = () => {
   const [query, setQuery] = useState<string>('GST compliance mismatch audit risk');
   const [prediction, setPrediction] = useState<PredictionResult | null>(null);
   const [predictionError, setPredictionError] = useState<string | null>(null);
+  const [storedVectors, setStoredVectors] = useState<StoredVectorItem[]>([]);
 
   const loginRole = async (username: string, password: string) => {
     setRecordsError(null);
@@ -93,6 +124,7 @@ export const RbacEmbeddingsPage: React.FC = () => {
       setActiveUsername(username);
       setAuthStatus(`Authenticated via ${RBAC_API_BASE}/token as ${username} (role: ${data.role})`);
       await fetchFinSightRecords(data.access_token);
+      await fetchStoredVectors(data.access_token);
     } catch (err) {
       setAuthStatus(`Cannot reach RBAC API at ${RBAC_API_BASE}: ${err instanceof Error ? err.message : String(err)}`);
     }
@@ -159,6 +191,7 @@ export const RbacEmbeddingsPage: React.FC = () => {
       });
       const data = await res.json();
       setIngestResult(`HTTP ${res.status}: ${JSON.stringify(data, null, 2)}`);
+      if (res.ok) await fetchStoredVectors(token);
     } catch (err) {
       setIngestResult(`Error: ${err instanceof Error ? err.message : String(err)}`);
     }
@@ -395,6 +428,56 @@ export const RbacEmbeddingsPage: React.FC = () => {
             </div>
           )}
         </div>
+      </div>
+
+      {/* Stored Small Chunks & Vectors Inspector */}
+      <div className="bg-[#0B1426] border border-[#1E2E4E] rounded-xl p-5 space-y-3">
+        <div className="flex items-center justify-between gap-2">
+          <div>
+            <h2 className="text-sm font-semibold text-white">
+              5. Stored Document Chunks &amp; 384-d Vectors (<code>langchain_pg_embedding</code>)
+            </h2>
+            <p className="text-xs text-slate-400">
+              Every uploaded file is split into small 350-char chunks and embedded into vectors.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => void fetchStoredVectors()}
+            className="px-3 py-1.5 text-xs font-semibold rounded-lg border border-[#24437A] text-slate-200 hover:bg-[#12264A]"
+          >
+            Refresh Chunks
+          </button>
+        </div>
+
+        {storedVectors.length === 0 ? (
+          <div className="text-xs text-slate-400">
+            No chunks loaded (sign in as CA Admin or User, or upload a document in AI Document Scanner).
+          </div>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-xs border-collapse">
+              <thead>
+                <tr className="border-b border-[#1E2E4E] text-slate-400">
+                  <th className="py-2 pr-3">Doc ID</th>
+                  <th className="py-2 pr-3">Source File</th>
+                  <th className="py-2 pr-3">Chunk Text</th>
+                  <th className="py-2">Vector Preview</th>
+                </tr>
+              </thead>
+              <tbody>
+                {storedVectors.map((item) => (
+                  <tr key={item.id} className="border-b border-[#16233B] text-slate-200">
+                    <td className="py-2 pr-3 font-mono text-teal-300">#{item.document_id}</td>
+                    <td className="py-2 pr-3">{String(item.metadata?.filename || 'doc')}</td>
+                    <td className="py-2 pr-3 max-w-md">{item.text_preview}</td>
+                    <td className="py-2 font-mono text-[11px] text-sky-300">{item.vector_preview}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
       </div>
     </div>
   );

@@ -258,6 +258,14 @@ export const AiScannerPage: React.FC = () => {
     warnings: string[];
     caApproved: boolean;
     livePayload?: ExtractedDocumentPayload;
+    extractedFullText?: string;
+    embeddedChunks?: Array<{
+      chunk_index: number;
+      chars: number;
+      text: string;
+      vector_preview: number[];
+      vector_dim: number;
+    }>;
   } | null>(null);
 
   const clearCurrentScan = () => {
@@ -345,7 +353,19 @@ export const AiScannerPage: React.FC = () => {
       });
 
       const rawText = await res.text();
-      let data: { extracted?: ExtractedDocumentPayload; error?: string; modelUsed?: string } = {};
+      let data: {
+        extracted?: ExtractedDocumentPayload;
+        fullText?: string;
+        chunks?: Array<{
+          chunk_index: number;
+          chars: number;
+          text: string;
+          vector_preview: number[];
+          vector_dim: number;
+        }>;
+        error?: string;
+        modelUsed?: string;
+      } = {};
       if (rawText) {
         try {
           data = JSON.parse(rawText);
@@ -426,6 +446,8 @@ export const AiScannerPage: React.FC = () => {
             : ['Verbatim Gemini extraction completed. Verify fields before CA approval.'],
         caApproved: false,
         livePayload: extData,
+        extractedFullText: data.fullText,
+        embeddedChunks: data.chunks,
       });
       addToast('Verbatim Extraction Complete', `${file.name} parsed without altering figures.`);
     } catch (err) {
@@ -1195,6 +1217,36 @@ export const AiScannerPage: React.FC = () => {
                           <p className="text-slate-300 leading-relaxed">
                             {scanResult.livePayload.executiveBriefing}
                           </p>
+                        </div>
+                      )}
+
+                      {scanResult.extractedFullText && (
+                        <div className="pt-2 border-t border-[#192845] space-y-1.5">
+                          <div className="text-[10px] font-mono uppercase text-teal-400">
+                            Fetched Document Content (Verbatim)
+                          </div>
+                          <pre className="text-[10px] font-mono text-slate-200 bg-[#050A14] border border-[#192845] rounded-lg p-2.5 max-h-40 overflow-auto whitespace-pre-wrap">
+                            {scanResult.extractedFullText}
+                          </pre>
+                        </div>
+                      )}
+
+                      {scanResult.embeddedChunks && scanResult.embeddedChunks.length > 0 && (
+                        <div className="pt-2 border-t border-[#192845] space-y-1.5">
+                          <div className="text-[10px] font-mono uppercase text-purple-300">
+                            AI Chunking &amp; Vector Embeddings ({scanResult.embeddedChunks.length} small chunks × {scanResult.embeddedChunks[0]?.vector_dim || 384} dims)
+                          </div>
+                          <div className="space-y-1.5 max-h-48 overflow-auto">
+                            {scanResult.embeddedChunks.map((ch) => (
+                              <div key={ch.chunk_index} className="p-2 rounded bg-[#050A14] border border-[#1E2E4E] text-[10px] space-y-1">
+                                <div className="flex items-center justify-between text-teal-300 font-mono">
+                                  <span>Chunk #{ch.chunk_index} ({ch.chars} chars)</span>
+                                  <span>[{ch.vector_preview.slice(0, 4).join(', ')}, ...]</span>
+                                </div>
+                                <div className="text-slate-300 line-clamp-2">{ch.text}</div>
+                              </div>
+                            ))}
+                          </div>
                         </div>
                       )}
                   </div>

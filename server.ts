@@ -428,10 +428,92 @@ async function startServer() {
   app.post('/api/copilot/chat', async (req, res) => {
     const ai = getGeminiClient();
     if (!ai) {
-      return res.status(503).json({
-        error:
-          'GEMINI_API_KEY is not configured on the server. Add GEMINI_API_KEY in the Settings > Secrets panel to run live FinSight AI Copilot queries and document extraction.',
-      });
+      try {
+        const { messages, practiceContext, attachment } = (req.body || {}) as {
+          messages?: ChatMessageInput[];
+          practiceContext?: Record<string, unknown>;
+          attachment?: AttachmentInput;
+        };
+        const lastUserMsg = [...(messages || [])].reverse().find((m) => m?.role === 'user')?.text || '';
+        const parts: string[] = [];
+
+        if (attachment && (attachment.textContent || attachment.base64Data)) {
+          const extRes = await fetch('http://127.0.0.1:8000/extract_document', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(attachment),
+          });
+          if (extRes.ok) {
+            const extJson = (await extRes.json()) as {
+              extracted?: Record<string, unknown>;
+              chunks_stored?: number;
+            };
+            parts.push(
+              `### Verbatim Document Extraction (${attachment.name})\n` +
+                `- **Detected Category:** ${extJson.extracted?.detectedCategory || 'Document'}\n` +
+                `- **Primary Party:** ${extJson.extracted?.partyName || 'Not found'}\n` +
+                `- **PAN / GSTIN:** ${extJson.extracted?.pan || 'Not found'} / ${extJson.extracted?.gstin || 'Not found'}\n` +
+                `- **Chunks Embedded:** ${extJson.chunks_stored ?? 0} small chunk(s) stored in vector DB\n` +
+                `- **Summary:** ${extJson.extracted?.executiveBriefing || ''}`
+            );
+          }
+        }
+
+        if (lastUserMsg.trim()) {
+          const tokRes = await fetch('http://127.0.0.1:8000/token', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+            body: new URLSearchParams({ username: 'admin', password: 'admin123' }),
+          });
+          if (tokRes.ok) {
+            const tokJson = (await tokRes.json()) as { access_token?: string };
+            const qRes = await fetch('http://127.0.0.1:8000/query_predictions', {
+              method: 'POST',
+              headers: {
+                'Content-Type': 'application/json',
+                Authorization: `Bearer ${tokJson.access_token}`,
+              },
+              body: JSON.stringify({ query: lastUserMsg, top_k: 3 }),
+            });
+            if (qRes.ok) {
+              const qJson = (await qRes.json()) as {
+                matches?: Array<{ similarity: number; text_preview: string }>;
+                insight?: { risk_signal: string; prediction: string };
+              };
+              const matchLines = (qJson.matches || [])
+                .map((m, idx) => `${idx + 1}. (similarity ${m.similarity}) ${m.text_preview}`)
+                .join('\n');
+              parts.push(
+                `### Vector Embedding Search & Prediction\n` +
+                  `- **Signal:** ${qJson.insight?.risk_signal || 'Informational'}\n` +
+                  `- **Insight:** ${qJson.insight?.prediction || ''}\n` +
+                  (matchLines ? `\n**Top Embedded Chunks:**\n${matchLines}` : '')
+              );
+            }
+          }
+        }
+
+        if (practiceContext && typeof practiceContext === 'object') {
+          const ctx = practiceContext as Record<string, unknown[]>;
+          const clientCount = Array.isArray(ctx.clients) ? ctx.clients.length : 0;
+          const docCount = Array.isArray(ctx.documents) ? ctx.documents.length : 0;
+          const anomalyCount = Array.isArray(ctx.anomalies) ? ctx.anomalies.length : 0;
+          parts.push(
+            `### Live Practice Context\n- Active Clients: ${clientCount} | Documents: ${docCount} | Open Anomalies: ${anomalyCount}`
+          );
+        }
+
+        return res.json({
+          reply:
+            parts.join('\n\n') ||
+            'Local AI Copilot active (via FastAPI :8000 embeddings engine). Upload a document or ask a question about your clients/compliance records.',
+          proposedActions: [],
+          modelUsed: 'local-fastapi-rag',
+        });
+      } catch (err) {
+        const message = extractReadableError(err);
+        return res.status(502).json({ error: `Local AI fallback error: ${message}` });
+      }
     }
 
     try {
@@ -553,10 +635,25 @@ async function startServer() {
   app.post('/api/copilot/extract-document', async (req, res) => {
     const ai = getGeminiClient();
     if (!ai) {
-      return res.status(503).json({
-        error:
-          'GEMINI_API_KEY is not configured on the server. Add GEMINI_API_KEY in Settings > Secrets to extract uploaded documents with Gemini.',
-      });
+      try {
+        const localRes = await fetch('http://127.0.0.1:8000/extract_document', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(req.body || {}),
+        });
+        const localData = (await localRes.json()) as Record<string, unknown>;
+        if (!localRes.ok) {
+          return res.status(localRes.status).json({
+            error: String(localData.detail || localData.error || 'Local document extraction failed.'),
+          });
+        }
+        return res.json(localData);
+      } catch (err) {
+        const message = extractReadableError(err);
+        return res.status(502).json({
+          error: `Local FastAPI extraction server (:8000) unreachable: ${message}`,
+        });
+      }
     }
 
     try {
@@ -684,9 +781,82 @@ Verify GST/tax arithmetic: ONLY add entries to anomaliesDetected if there is an 
   app.post('/api/financial/predict', async (req, res) => {
     const ai = getGeminiClient();
     if (!ai) {
-      return res.status(503).json({
-        error:
-          'GEMINI_API_KEY is not configured on the server. Add GEMINI_API_KEY in Settings > Secrets to generate AI Profit/Loss predictions.',
+      const { companies, financialYear } = (req.body || {}) as {
+        companies?: Array<{
+          clientId?: string;
+          clientName?: string;
+          revenue?: number;
+          expenses?: number;
+          netProfit?: number;
+          openAnomaliesCount?: number;
+          overdueTasksCount?: number;
+          monthlySeries?: Array<{ revenue?: number; expenses?: number }>;
+        }>;
+        financialYear?: string;
+      };
+      if (!Array.isArray(companies) || companies.length === 0) {
+        return res.status(400).json({ error: 'At least one company payload is required for prediction.' });
+      }
+      const predictions = companies.slice(0, 30).map((c) => {
+        const rev = Number(c.revenue || 0);
+        const exp = Number(c.expenses || 0);
+        const net = Number(c.netProfit ?? rev - exp);
+        const anom = Number(c.openAnomaliesCount || 0);
+        const overdue = Number(c.overdueTasksCount || 0);
+
+        const currentVerdict =
+          rev === 0 && exp === 0
+            ? 'Insufficient Data'
+            : net > 0
+              ? 'Profit'
+              : net < 0
+                ? 'Loss'
+                : 'Break-Even';
+
+        const margin = rev > 0 ? net / rev : 0;
+        const riskPenalty = anom * 0.04 + overdue * 0.03;
+        const projectedNextQuarterNet =
+          rev === 0 && exp === 0 ? 0 : Math.round(net * Math.max(0.7, 1.05 - riskPenalty));
+
+        const futurePrediction =
+          currentVerdict === 'Insufficient Data'
+            ? 'Insufficient Data'
+            : projectedNextQuarterNet > 0
+              ? 'Predicted Profit'
+              : projectedNextQuarterNet < 0
+                ? 'Predicted Loss'
+                : 'Break-Even / Uncertain';
+
+        return {
+          clientId: String(c.clientId || ''),
+          clientName: String(c.clientName || 'Client'),
+          currentVerdict,
+          futurePrediction,
+          projectedNextQuarterNet,
+          confidence: rev > 0 && (c.monthlySeries?.length || 0) >= 2 ? 'High' : rev > 0 ? 'Medium' : 'Low',
+          trendSignal:
+            rev === 0 && exp === 0
+              ? 'No financial ledger entries recorded yet.'
+              : `Operating margin ${(margin * 100).toFixed(1)}% with ${anom} open anomaly alert(s) and ${overdue} overdue filing(s).`,
+          keyDrivers: [
+            `Recorded Revenue: ₹${rev.toLocaleString('en-IN')}`,
+            `Recorded Expenses: ₹${exp.toLocaleString('en-IN')}`,
+            anom > 0 || overdue > 0
+              ? `${anom} anomaly flag(s) & ${overdue} overdue compliance task(s)`
+              : 'Clean compliance & anomaly posture',
+          ],
+          recommendedAction:
+            anom > 0 || overdue > 0
+              ? 'Resolve flagged anomalies and clear overdue filings before next-quarter tax projection.'
+              : 'Maintain monthly reconciliation cadence to sustain net margin trajectory.',
+        };
+      });
+      return res.json({
+        forecast: {
+          firmOutlookSummary: `Automated analytical projection for ${financialYear || 'active FY'} across ${predictions.length} client(s) using recorded ledger totals & risk signals (local analytical mode).`,
+          predictions,
+        },
+        modelUsed: 'local-analytical-predictor',
       });
     }
 
