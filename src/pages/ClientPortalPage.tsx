@@ -142,7 +142,7 @@ export const ClientPortalPage: React.FC = () => {
 
     const created = addDocument({
       name: fileName,
-      fileType: fileName.endsWith('.xlsx') ? 'XLSX' : 'PDF',
+      fileType: fileName.endsWith('.xlsx') ? 'XLSX' : fileName.toLowerCase().endsWith('.png') ? 'PNG' : fileName.toLowerCase().endsWith('.jpg') || fileName.toLowerCase().endsWith('.jpeg') ? 'JPG' : fileName.toLowerCase().endsWith('.csv') ? 'CSV' : 'PDF',
       fileSize: file ? `${Math.max(45, Math.round(file.size / 1024))} KB` : '860 KB',
       clientId: client.id,
       category: req?.category || uploadCategory,
@@ -153,6 +153,39 @@ export const ClientPortalPage: React.FC = () => {
       previewSummary: `Uploaded via Client Portal by ${client.name}. Awaiting A Y & COMPANY verification.`,
       linkedRequestId: req?.id,
     });
+
+    if (file) {
+      void (async () => {
+        try {
+          const isText = /\.(txt|csv|json)$/i.test(file.name);
+          const body: Record<string, string> = { name: file.name, mimeType: file.type || 'application/octet-stream' };
+          if (isText) {
+            body.textContent = await file.text();
+          } else {
+            const dataUrl = await new Promise<string>((resolve) => {
+              const r = new FileReader();
+              r.onload = () => resolve(String(r.result || ''));
+              r.readAsDataURL(file);
+            });
+            body.base64Data = dataUrl.includes(',') ? dataUrl.split(',')[1] : dataUrl;
+          }
+          const res = await fetch('/api/copilot/extract-document', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(body),
+          });
+          if (res.ok) {
+            const d = await res.json();
+            addToast(
+              'Document Embedded into Chunks',
+              `${file.name} split into ${d.chunks_stored || 1} small chunk(s) & stored in vector DB.`
+            );
+          }
+        } catch {
+          // ignore background embedding errors
+        }
+      })();
+    }
 
     if (req) {
       fulfillDocumentRequest(req.id, created.id);

@@ -119,8 +119,39 @@ export const DocumentsPage: React.FC = () => {
         uploadedBy: currentUser.name,
         uploadedByRole: 'Staff',
         status: 'Pending Review',
-        previewSummary: `Document record (${file.name}, ${sizeStr}) saved to FinSight Cloud Firestore.`,
+        previewSummary: `Document record (${file.name}, ${sizeStr}) saved to FinSight workspace.`,
       });
+
+      void (async () => {
+        try {
+          const isText = /\.(txt|csv|json)$/i.test(file.name);
+          const body: Record<string, string> = { name: file.name, mimeType: file.type || 'application/octet-stream' };
+          if (isText) {
+            body.textContent = await file.text();
+          } else {
+            const dataUrl = await new Promise<string>((resolve) => {
+              const r = new FileReader();
+              r.onload = () => resolve(String(r.result || ''));
+              r.readAsDataURL(file);
+            });
+            body.base64Data = dataUrl.includes(',') ? dataUrl.split(',')[1] : dataUrl;
+          }
+          const res = await fetch('/api/copilot/extract-document', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(body),
+          });
+          if (res.ok) {
+            const d = await res.json();
+            addToast(
+              'Document Chunked & Embedded',
+              `${file.name} divided into ${d.chunks_stored || 1} small chunk(s) & embedded.`
+            );
+          }
+        } catch {
+          // non-blocking
+        }
+      })();
     });
   };
 

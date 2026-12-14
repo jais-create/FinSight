@@ -1351,6 +1351,33 @@ export const AiScannerPage: React.FC = () => {
                   </ul>
                 </div>
               )}
+
+              {scanResult.embeddedChunks && scanResult.embeddedChunks.length > 0 && (
+                <div className="pt-3 border-t border-[#1E2E4E] space-y-2">
+                  <div className="flex items-center justify-between">
+                    <div className="text-xs font-semibold text-purple-300">
+                      AI Chunking &amp; Vector Embeddings ({scanResult.embeddedChunks.length} small chunks × {scanResult.embeddedChunks[0]?.vector_dim || 384} dims)
+                    </div>
+                    <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-purple-500/20 text-purple-200 border border-purple-500/30">
+                      Stored in Vector DB
+                    </span>
+                  </div>
+                  <div className="space-y-2 max-h-56 overflow-y-auto">
+                    {scanResult.embeddedChunks.map((ch) => (
+                      <div
+                        key={ch.chunk_index}
+                        className="bg-[#081020] border border-[#243B63] rounded-lg p-2.5 text-[11px] space-y-1"
+                      >
+                        <div className="flex items-center justify-between font-mono text-[10px] text-teal-300">
+                          <span>Chunk #{ch.chunk_index} ({ch.chars} chars)</span>
+                          <span>vec: [{ch.vector_preview.slice(0, 4).join(', ')}, ...]</span>
+                        </div>
+                        <p className="text-slate-200 whitespace-pre-wrap">{ch.text}</p>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
             </div>
           </div>
         </section>

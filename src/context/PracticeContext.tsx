@@ -1057,14 +1057,47 @@ export const PracticeProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         );
     } else {
       setDocuments((prev) => [newDoc, ...prev]);
+      if (newDoc.linkedRequestId) {
+        setDocRequests((prev) =>
+          prev.map((r) =>
+            r.id === newDoc.linkedRequestId
+              ? { ...r, status: 'Under CA Review', linkedDocumentId: newDoc.id }
+              : r
+          )
+        );
+      }
+      setActivities((prev) => [
+        {
+          id: makeId('act'),
+          clientId: newDoc.clientId,
+          actor: newDoc.uploadedBy,
+          action: `uploaded ${newDoc.category}`,
+          target: newDoc.name,
+          timestamp: nowTimestamp(),
+          section: 'documents',
+        },
+        ...prev,
+      ]);
+      setNotifications((prev) => [
+        {
+          id: makeId('ntf'),
+          title: `New Document Uploaded — ${clients.find((c) => c.id === newDoc.clientId)?.name || 'Client'}`,
+          message: `${newDoc.name} (${newDoc.category}) is ready for CA review.`,
+          type: 'document',
+          read: false,
+          timestamp: nowTimestamp(),
+          linkSection: 'documents',
+          clientId: newDoc.clientId,
+        },
+        ...prev,
+      ]);
     }
 
-    addToast('Document recorded', `${newDoc.name} saved to Firestore.`);
+    addToast('Document recorded', `${newDoc.name} saved to Documents & Client Portal.`);
     return newDoc;
   };
 
   const updateDocumentStatus = (docId: string, status: DocumentStatus, note?: string) => {
-    if (!firmUid) return;
     const targetDoc = documents.find((d) => d.id === docId);
     if (!targetDoc) return;
     const client = clients.find((c) => c.id === targetDoc.clientId);
@@ -1092,6 +1125,14 @@ export const PracticeProvider: React.FC<{ children: React.ReactNode }> = ({ chil
           },
         ].slice(-50)
       : targetDoc.comments;
+
+    if (!firmUid) {
+      setDocuments((prev) =>
+        prev.map((d) => (d.id === docId ? { ...d, status, history: nextHistory, comments: nextComments } : d))
+      );
+      addToast(`Document ${status}`, note || 'Status updated in workspace.');
+      return;
+    }
 
     const batch = writeBatch(db);
     batch.update(doc(db, 'firms', firmUid, 'documents', docId), {
@@ -1142,7 +1183,6 @@ export const PracticeProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   };
 
   const addDocumentComment = (docId: string, text: string) => {
-    if (!firmUid) return;
     const targetDoc = documents.find((d) => d.id === docId);
     if (!targetDoc) return;
     const nextComments = [
@@ -1155,6 +1195,11 @@ export const PracticeProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         timestamp: nowTimestamp(),
       },
     ].slice(-50);
+    if (!firmUid) {
+      setDocuments((prev) => prev.map((d) => (d.id === docId ? { ...d, comments: nextComments } : d)));
+      addToast('Comment added');
+      return;
+    }
 
     updateDoc(doc(db, 'firms', firmUid, 'documents', docId), {
       comments: stripUndefined(nextComments),
@@ -1249,7 +1294,12 @@ export const PracticeProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   };
 
   const fulfillDocumentRequest = (requestId: string, docId: string) => {
-    if (!firmUid) return;
+    if (!firmUid) {
+      setDocRequests((prev) =>
+        prev.map((r) => (r.id === requestId ? { ...r, status: 'Under CA Review', linkedDocumentId: docId } : r))
+      );
+      return;
+    }
     updateDoc(doc(db, 'firms', firmUid, 'docRequests', requestId), {
       status: 'Under CA Review',
       linkedDocumentId: docId,
@@ -1622,8 +1672,12 @@ export const PracticeProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   };
 
   const addCommunication = (log: Omit<CommunicationLog, 'id' | 'timestamp'>) => {
-    if (!firmUid) return;
     const id = makeId('com');
+    if (!firmUid) {
+      setCommunications((prev) => [{ ...log, id, timestamp: nowTimestamp() }, ...prev]);
+      addToast('Message recorded');
+      return;
+    }
     setDoc(
       doc(db, 'firms', firmUid, 'communications', id),
       stripUndefined({
@@ -1642,8 +1696,12 @@ export const PracticeProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   };
 
   const addFinancialRecord = (rec: Omit<FinancialSummaryRecord, 'id'>) => {
-    if (!firmUid) return;
     const id = makeId('fin');
+    if (!firmUid) {
+      setFinancialRecords((prev) => [{ ...rec, id }, ...prev]);
+      addToast('Saved to client records', 'Provisional extracted record saved to Financial Overview.');
+      return;
+    }
     setDoc(
       doc(db, 'firms', firmUid, 'financialRecords', id),
       stripUndefined({
@@ -1840,8 +1898,11 @@ export const PracticeProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   };
 
   const addAnomaly = (anomaly: Omit<FinancialAnomaly, 'id' | 'detectedAt'>) => {
-    if (!firmUid) return;
     const id = makeId('anom');
+    if (!firmUid) {
+      setAnomalies((prev) => [{ ...anomaly, id, detectedAt: nowTimestamp() }, ...prev]);
+      return;
+    }
     setDoc(
       doc(db, 'firms', firmUid, 'anomalies', id),
       stripUndefined({
@@ -2037,6 +2098,70 @@ export const PracticeProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         .catch((err) =>
           handleFirestoreError(err, OperationType.WRITE, `firms/${firmUid}/documents/${docId}`)
         );
+    } else {
+      setDocuments((prev) => [newDoc, ...prev]);
+      setStaffTasks((prev) => [
+        {
+          id: taskId,
+          title: `CA Review: ${params.name} (${client?.name || 'Client'})`,
+          description: hasIssues
+            ? `Document-to-Action pipeline detected items requiring CA sign-off:\n• ${params.detectedIssues!.join('\n• ')}`
+            : `Extracted ${params.category} ready for CA verification and final sign-off.`,
+          clientId: params.clientId,
+          assignedEmployeeId: client?.assignedEmployeeId || currentUser.id,
+          createdBy: 'Document-to-Action Automation',
+          priority: hasIssues ? 'High' : 'Medium',
+          startDate: todayDate(),
+          dueDate: new Date(Date.now() + 2 * 86400000).toISOString().slice(0, 10),
+          status: 'Under Review',
+          attachments: [params.name],
+          comments: [],
+          timeline: [
+            {
+              id: makeId('tl'),
+              event: `Pipeline step: Upload → Extract → Validate (${params.detectedIssues?.length || 0} flags) → CA Review Task`,
+              actor: currentUser.name,
+              timestamp: nowTimestamp(),
+            },
+          ],
+        },
+        ...prev,
+      ]);
+      if (params.detectedIssues && params.detectedIssues.length > 0) {
+        const newAnoms = params.detectedIssues.map((issue, idx) => ({
+          id: makeId(`anom-pipe-${idx}`),
+          clientId: params.clientId,
+          documentId: docId,
+          type: 'Tax Calculation Variance' as const,
+          severity: 'Warning' as const,
+          title: `Extracted Check Flag — ${params.name}`,
+          description: issue,
+          sourceARef: params.name,
+          sourceAValue:
+            params.extractedMetrics?.totalAmount !== undefined
+              ? formatINR(params.extractedMetrics.totalAmount)
+              : 'Extracted',
+          sourceBRef: 'FinSight Automated Rule Check',
+          sourceBValue: 'CA Verification Required',
+          detectedAt: nowTimestamp(),
+          status: 'Task Created' as const,
+          linkedTaskId: taskId,
+        }));
+        setAnomalies((prev) => [...newAnoms, ...prev]);
+      }
+      setNotifications((prev) => [
+        {
+          id: makeId('ntf'),
+          title: `Document-to-Action Ready — ${client?.name || 'Client'}`,
+          message: `${params.name} extracted, validated, and queued for CA Review.`,
+          type: 'document',
+          read: false,
+          timestamp: nowTimestamp(),
+          linkSection: 'tasks',
+          clientId: params.clientId,
+        },
+        ...prev,
+      ]);
     }
 
     addToast(
