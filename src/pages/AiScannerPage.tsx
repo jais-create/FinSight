@@ -13,8 +13,6 @@ import {
   Calculator,
   Zap,
   Bot,
-  Camera,
-  RefreshCw,
   X,
   UserPlus,
 } from 'lucide-react';
@@ -113,9 +111,6 @@ export const AiScannerPage: React.FC = () => {
   } = usePractice();
 
   const fileInputRef = useRef<HTMLInputElement>(null);
-  const cameraCaptureInputRef = useRef<HTMLInputElement>(null);
-  const videoRef = useRef<HTMLVideoElement>(null);
-  const streamRef = useRef<MediaStream | null>(null);
 
   const [docType, setDocType] = useState<ScannerDocType>('Tax Invoice');
   const [clientId, setClientId] = useState(clients[0]?.id || '');
@@ -136,116 +131,13 @@ export const AiScannerPage: React.FC = () => {
   const [zoom, setZoom] = useState<number>(100);
   const blobUrlRef = useRef<string | null>(null);
 
-  const [cameraOpen, setCameraOpen] = useState(false);
-  const [cameraLoading, setCameraLoading] = useState(false);
-  const [cameraError, setCameraError] = useState<string | null>(null);
-  const [facingMode, setFacingMode] = useState<'environment' | 'user'>('environment');
-
-  const stopCameraStream = () => {
-    if (streamRef.current) {
-      streamRef.current.getTracks().forEach((track) => track.stop());
-      streamRef.current = null;
-    }
-    if (videoRef.current) {
-      videoRef.current.srcObject = null;
-    }
-  };
-
   useEffect(() => {
     return () => {
-      stopCameraStream();
       if (blobUrlRef.current) {
         URL.revokeObjectURL(blobUrlRef.current);
       }
     };
   }, []);
-
-  const startCamera = async (mode: 'environment' | 'user') => {
-    stopCameraStream();
-    setCameraError(null);
-    setCameraLoading(true);
-
-    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-      setCameraLoading(false);
-      setCameraError(
-        'Live camera preview is not supported in this browser context. Use "Take Picture via Device Camera" below to snap and scan a photo.'
-      );
-      return;
-    }
-
-    try {
-      const stream = await navigator.mediaDevices.getUserMedia({
-        video: {
-          facingMode: { ideal: mode },
-          width: { ideal: 1920 },
-          height: { ideal: 1080 },
-        },
-        audio: false,
-      });
-      streamRef.current = stream;
-      if (videoRef.current) {
-        videoRef.current.srcObject = stream;
-        await videoRef.current.play().catch(() => undefined);
-      }
-    } catch (err) {
-      const msg =
-        err instanceof Error
-          ? err.message
-          : 'Camera permission denied or no camera device detected.';
-      setCameraError(
-        `${msg} You can still use "Take Picture via Device Camera" below to capture and scan an image.`
-      );
-    } finally {
-      setCameraLoading(false);
-    }
-  };
-
-  useEffect(() => {
-    if (cameraOpen) {
-      void startCamera(facingMode);
-    } else {
-      stopCameraStream();
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [cameraOpen, facingMode]);
-
-  const captureAndScanPhoto = () => {
-    const video = videoRef.current;
-    if (!video || video.readyState < 2) {
-      addToast('Camera Not Ready', 'Wait for the camera feed to initialize before capturing.', 'warning');
-      return;
-    }
-
-    const width = video.videoWidth || 1280;
-    const height = video.videoHeight || 720;
-    const canvas = document.createElement('canvas');
-    canvas.width = width;
-    canvas.height = height;
-    const ctx = canvas.getContext('2d');
-    if (!ctx) {
-      addToast('Capture Error', 'Could not initialize image canvas.', 'error');
-      return;
-    }
-    ctx.drawImage(video, 0, 0, width, height);
-
-    canvas.toBlob(
-      (blob) => {
-        if (!blob) {
-          addToast('Capture Error', 'Failed to capture image frame from camera.', 'error');
-          return;
-        }
-        const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
-        const capturedFile = new File([blob], `Camera_Scan_${stamp}.jpg`, {
-          type: 'image/jpeg',
-        });
-        stopCameraStream();
-        setCameraOpen(false);
-        void handleUserFileSelected(capturedFile);
-      },
-      'image/jpeg',
-      0.92
-    );
-  };
 
   const [scanResult, setScanResult] = useState<{
     mode: 'gemini-live' | 'manual';
@@ -677,15 +569,6 @@ export const AiScannerPage: React.FC = () => {
         <div className="flex items-center gap-2 shrink-0 flex-wrap">
           <button
             type="button"
-            onClick={() => setCameraOpen(true)}
-            disabled={isScanning}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-teal-600 hover:bg-teal-500 rounded-lg whitespace-nowrap disabled:opacity-60 transition-colors"
-          >
-            <Camera className="w-4 h-4" />
-            Scan with Camera
-          </button>
-          <button
-            type="button"
             onClick={() =>
               openCopilotWithPrompt(
                 'Guide me on what documents I can upload for verbatim extraction and GST verification.'
@@ -698,133 +581,6 @@ export const AiScannerPage: React.FC = () => {
           </button>
         </div>
       </div>
-
-      {/* Live Camera Capture Modal */}
-      {cameraOpen && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-[#020611]/85 backdrop-blur-xs p-4"
-          onClick={(e) => {
-            if (e.target === e.currentTarget) setCameraOpen(false);
-          }}
-        >
-          <div className="w-full max-w-2xl bg-[#081020] border border-[#1E2E4E] rounded-2xl overflow-hidden shadow-2xl">
-            <div className="px-5 py-3.5 border-b border-[#1A2945] bg-[#060C18] flex items-center justify-between gap-3">
-              <div className="flex items-center gap-2.5">
-                <span className="w-8 h-8 rounded-lg bg-teal-600/20 border border-teal-500/40 text-teal-300 flex items-center justify-center">
-                  <Camera className="w-4 h-4" />
-                </span>
-                <div>
-                  <h2 className="text-sm font-bold text-slate-100 font-display">
-                    Camera Document Scanner
-                  </h2>
-                  <p className="text-[11px] text-slate-400">
-                    Point your camera at a Tax Invoice, Bank Statement, PAN, or GST Certificate to read &amp; extract its data
-                  </p>
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => setCameraOpen(false)}
-                className="p-1.5 rounded-lg text-slate-400 hover:text-slate-100 hover:bg-[#13223D]"
-                aria-label="Close Camera"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            <div className="p-5 space-y-4">
-              <input
-                ref={cameraCaptureInputRef}
-                type="file"
-                accept="image/*"
-                capture="environment"
-                className="hidden"
-                onChange={(e) => {
-                  const snapped = e.target.files?.[0] || null;
-                  e.target.value = '';
-                  if (snapped) {
-                    setCameraOpen(false);
-                    void handleUserFileSelected(snapped);
-                  }
-                }}
-              />
-
-              {cameraError ? (
-                <div className="p-6 rounded-xl bg-[#050A14] border border-amber-500/40 text-center space-y-3">
-                  <AlertTriangle className="w-7 h-7 text-amber-400 mx-auto" />
-                  <p className="text-xs text-amber-200 max-w-md mx-auto leading-relaxed">
-                    {cameraError}
-                  </p>
-                  <button
-                    type="button"
-                    onClick={() => cameraCaptureInputRef.current?.click()}
-                    className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-teal-600 hover:bg-teal-500 text-white text-xs font-semibold transition-colors"
-                  >
-                    <Camera className="w-4 h-4" />
-                    Take Picture via Device Camera
-                  </button>
-                </div>
-              ) : (
-                <div className="relative bg-[#050A14] border border-[#1E2E4E] rounded-xl overflow-hidden aspect-video flex items-center justify-center">
-                  <video
-                    ref={videoRef}
-                    autoPlay
-                    playsInline
-                    muted
-                    className="w-full h-full object-cover"
-                  />
-                  {cameraLoading && (
-                    <div className="absolute inset-0 bg-[#050A14]/80 flex flex-col items-center justify-center gap-2 text-xs text-teal-300">
-                      <Loader2 className="w-6 h-6 animate-spin" />
-                      <span>Starting camera feed...</span>
-                    </div>
-                  )}
-                  {/* Alignment guide overlay */}
-                  <div className="pointer-events-none absolute inset-6 border border-dashed border-teal-400/50 rounded-lg" />
-                  <div className="pointer-events-none absolute bottom-3 left-1/2 -translate-x-1/2 px-3 py-1 rounded-md bg-[#050A14]/75 border border-[#1E2E4E] text-[11px] text-slate-300 whitespace-nowrap">
-                    Keep document flat &amp; well-lit for sharp GSTIN / amount reading
-                  </div>
-                </div>
-              )}
-
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setFacingMode((m) => (m === 'environment' ? 'user' : 'environment'))
-                    }
-                    className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-[#101C33] hover:bg-[#172848] border border-[#243B63] text-xs text-slate-200"
-                  >
-                    <RefreshCw className="w-3.5 h-3.5 text-teal-400" />
-                    Switch Camera
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => cameraCaptureInputRef.current?.click()}
-                    className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-[#101C33] hover:bg-[#172848] border border-[#243B63] text-xs text-slate-300"
-                  >
-                    <UploadCloud className="w-3.5 h-3.5 text-teal-400" />
-                    Device Camera / Photo
-                  </button>
-                </div>
-
-                {!cameraError && (
-                  <button
-                    type="button"
-                    disabled={cameraLoading}
-                    onClick={captureAndScanPhoto}
-                    className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-teal-600 hover:bg-teal-500 disabled:opacity-50 text-white text-xs font-semibold transition-colors"
-                  >
-                    <ScanLine className="w-4 h-4" />
-                    Capture &amp; Extract Data
-                  </button>
-                )}
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
 
       {/* Setup Card */}
       <section className="bg-[#0B1426] border border-[#1E2E4E] rounded-xl p-5 space-y-4">
@@ -918,15 +674,6 @@ export const AiScannerPage: React.FC = () => {
             </span>
           </div>
           <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={() => setCameraOpen(true)}
-              disabled={isScanning}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-teal-200 bg-[#0E2240] hover:bg-[#14305A] border border-teal-500/40 rounded-lg disabled:opacity-60 transition-colors"
-            >
-              <Camera className="w-3.5 h-3.5 text-teal-400" />
-              Scan with Camera
-            </button>
             {lastUploadedFile ? (
               <button
                 type="button"
