@@ -30,6 +30,7 @@ const SECTION_TITLES: Record<NavSection, string> = {
   reports: 'Reports & Analytics',
   settings: 'Settings',
   help: 'Help & Support',
+  rbac_guard: 'RBAC & AI Guard',
 };
 
 export const Topbar: React.FC<{

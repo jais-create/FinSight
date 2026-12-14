@@ -12,7 +12,8 @@ export type NavSection =
   | 'portal'
   | 'reports'
   | 'settings'
-  | 'help';
+  | 'help'
+  | 'rbac_guard';
 
 export type FinancialYear = 'FY 2026-27' | 'FY 2025-26' | 'FY 2024-25';
 

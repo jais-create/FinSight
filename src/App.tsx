@@ -24,6 +24,7 @@ import { ClientPortalPage } from './pages/ClientPortalPage';
 import { ReportsPage } from './pages/ReportsPage';
 import { SettingsPage } from './pages/SettingsPage';
 import { HelpSupportPage } from './pages/HelpSupportPage';
+import { RbacEmbeddingsPage } from './pages/RbacEmbeddingsPage';
 
 const AppShell: React.FC = () => {
   const {
@@ -42,6 +43,7 @@ const AppShell: React.FC = () => {
   const [profileModalOpen, setProfileModalOpen] = useState(false);
   const [commandOpen, setCommandOpen] = useState(false);
   const [signingIn, setSigningIn] = useState(false);
+  const [rbacStandaloneMode, setRbacStandaloneMode] = useState(false);
 
   useEffect(() => {
     const handleGlobalKey = (e: KeyboardEvent) => {
@@ -70,6 +72,31 @@ const AppShell: React.FC = () => {
             </p>
           </div>
           <div className="w-6 h-6 mx-auto border-2 border-teal-500 border-t-transparent rounded-full animate-spin" />
+        </div>
+      </div>
+    );
+  }
+
+  if (rbacStandaloneMode && !firebaseUser) {
+    return (
+      <div className="min-h-screen bg-[#050A14] text-slate-100 p-4 sm:p-8">
+        <div className="max-w-6xl mx-auto space-y-4">
+          <div className="flex items-center justify-between bg-[#0B1426] border border-[#1E2E4E] rounded-xl px-4 py-3">
+            <div className="flex items-center gap-2.5">
+              <span className="w-7 h-7 rounded-md bg-teal-600 flex items-center justify-center text-white font-display font-bold text-xs">
+                FS
+              </span>
+              <span className="text-sm font-semibold text-white">FinSight · RBAC + AI Embeddings Standalone Mode</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setRbacStandaloneMode(false)}
+              className="px-3 py-1.5 text-xs font-medium rounded-lg border border-[#24437A] text-slate-200 hover:bg-[#12264A]"
+            >
+              Back to Sign In
+            </button>
+          </div>
+          <RbacEmbeddingsPage />
         </div>
       </div>
     );
@@ -128,6 +155,14 @@ const AppShell: React.FC = () => {
             <span>{signingIn ? 'Signing in...' : 'Continue with Google'}</span>
           </button>
 
+          <button
+            type="button"
+            onClick={() => setRbacStandaloneMode(true)}
+            className="w-full px-4 py-2.5 text-xs font-semibold text-teal-300 bg-[#0E1E3A] hover:bg-[#142950] border border-teal-500/40 rounded-lg transition-colors"
+          >
+            Demo RBAC Access Control &amp; AI Embeddings (FastAPI :8000)
+          </button>
+
           <p className="text-[11px] text-slate-500 text-center">
             Secured by Firebase Authentication &amp; Cloud Firestore Rules
           </p>
@@ -166,6 +201,8 @@ const AppShell: React.FC = () => {
         return <SettingsPage />;
       case 'help':
         return <HelpSupportPage />;
+      case 'rbac_guard':
+        return <RbacEmbeddingsPage />;
     }
   };
 

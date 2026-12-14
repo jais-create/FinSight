@@ -20,6 +20,7 @@ import {
   X,
   Activity,
   Bot,
+  Lock,
 } from 'lucide-react';
 import { usePractice } from '../../context/PracticeContext';
 import { NavSection } from '../../types';
@@ -62,6 +63,7 @@ export const Sidebar: React.FC<{ onOpenProfileModal: () => void }> = ({
 
   const mainNav: NavItem[] = [
     { id: 'dashboard', label: 'Command Centre', icon: LayoutDashboard },
+    { id: 'rbac_guard', label: 'RBAC & AI Guard', icon: Lock },
     {
       id: 'intelligence',
       label: 'Intelligence & Risk',
