@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   ShieldAlert,
   ShieldCheck,
@@ -10,6 +10,7 @@ import {
   XCircle,
   Database,
 } from 'lucide-react';
+import { usePractice } from '../context/PracticeContext';
 
 const RBAC_API_BASE = 'http://127.0.0.1:8000';
 
@@ -41,10 +42,25 @@ interface PredictionResult {
 }
 
 export const RbacEmbeddingsPage: React.FC = () => {
-  const [token, setToken] = useState<string | null>(null);
-  const [activeRole, setActiveRole] = useState<string | null>(null);
-  const [activeUsername, setActiveUsername] = useState<string | null>(null);
-  const [authStatus, setAuthStatus] = useState<string>('Not logged in to RBAC service');
+  const { rbacRole: ctxRole, rbacToken: ctxToken } = usePractice();
+  const [token, setToken] = useState<string | null>(ctxToken);
+  const [activeRole, setActiveRole] = useState<string | null>(ctxRole);
+  const [activeUsername, setActiveUsername] = useState<string | null>(ctxRole);
+  const [authStatus, setAuthStatus] = useState<string>(
+    ctxToken
+      ? `Synced active FinSight session (role: ${ctxRole}) via ${RBAC_API_BASE}`
+      : 'Not logged in to RBAC service'
+  );
+
+  useEffect(() => {
+    if (ctxToken && ctxRole) {
+      setToken(ctxToken);
+      setActiveRole(ctxRole);
+      setActiveUsername(ctxRole);
+      setAuthStatus(`Synced active FinSight session (role: ${ctxRole}) via ${RBAC_API_BASE}`);
+      void fetchFinSightRecords(ctxToken);
+    }
+  }, [ctxToken, ctxRole]);
 
   const [records, setRecords] = useState<AppRecord[]>([]);
   const [recordsStatus, setRecordsStatus] = useState<string>('Click a role above to load FinSight records via FastAPI RBAC.');

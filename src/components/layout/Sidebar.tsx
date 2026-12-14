@@ -50,6 +50,7 @@ export const Sidebar: React.FC<{ onOpenProfileModal: () => void }> = ({
     settings,
     signOutUser,
     setCopilotOpen,
+    canAccessSection,
   } = usePractice();
 
   const unreadCount = notifications.filter((n) => !n.read).length;
@@ -85,6 +86,7 @@ export const Sidebar: React.FC<{ onOpenProfileModal: () => void }> = ({
   const renderNavButton = (item: NavItem) => {
     const Icon = item.icon;
     const isActive = activeSection === item.id;
+    const allowed = canAccessSection(item.id);
     return (
       <button
         key={item.id}
@@ -94,14 +96,19 @@ export const Sidebar: React.FC<{ onOpenProfileModal: () => void }> = ({
         className={`w-full flex items-center justify-between gap-2.5 px-3 py-2 rounded-lg text-[13px] font-medium transition-colors whitespace-nowrap ${
           isActive
             ? 'bg-[#12264A] text-white border border-[#24437A]'
-            : 'text-slate-300 hover:text-white hover:bg-[#0E1A30] border border-transparent'
+            : allowed
+              ? 'text-slate-300 hover:text-white hover:bg-[#0E1A30] border border-transparent'
+              : 'text-slate-500 hover:text-slate-300 hover:bg-[#0E1A30]/50 border border-transparent opacity-70'
         }`}
       >
         <span className="flex items-center gap-2.5 min-w-0">
-          <Icon className={`w-4 h-4 shrink-0 ${isActive ? 'text-teal-400' : 'text-slate-400'}`} />
+          <Icon className={`w-4 h-4 shrink-0 ${isActive ? 'text-teal-400' : allowed ? 'text-slate-400' : 'text-slate-600'}`} />
           {!sidebarCollapsed && <span className="truncate">{item.label}</span>}
         </span>
-        {!sidebarCollapsed && item.badgeCount !== undefined && item.badgeCount > 0 && (
+        {!sidebarCollapsed && !allowed && (
+          <Lock className="w-3.5 h-3.5 text-amber-400/80 shrink-0" />
+        )}
+        {!sidebarCollapsed && allowed && item.badgeCount !== undefined && item.badgeCount > 0 && (
           <span className="text-[11px] font-mono tabular-nums text-teal-400 shrink-0">
             {item.badgeCount}
           </span>

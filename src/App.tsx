@@ -38,12 +38,16 @@ const AppShell: React.FC = () => {
     signInWithGoogle,
     signOutUser,
     settings,
+    rbacRole,
+    rbacError,
+    rbacLoading,
+    loginWithRbac,
+    canAccessSection,
   } = usePractice();
 
   const [profileModalOpen, setProfileModalOpen] = useState(false);
   const [commandOpen, setCommandOpen] = useState(false);
   const [signingIn, setSigningIn] = useState(false);
-  const [rbacStandaloneMode, setRbacStandaloneMode] = useState(false);
 
   useEffect(() => {
     const handleGlobalKey = (e: KeyboardEvent) => {
@@ -77,32 +81,7 @@ const AppShell: React.FC = () => {
     );
   }
 
-  if (rbacStandaloneMode && !firebaseUser) {
-    return (
-      <div className="min-h-screen bg-[#050A14] text-slate-100 p-4 sm:p-8">
-        <div className="max-w-6xl mx-auto space-y-4">
-          <div className="flex items-center justify-between bg-[#0B1426] border border-[#1E2E4E] rounded-xl px-4 py-3">
-            <div className="flex items-center gap-2.5">
-              <span className="w-7 h-7 rounded-md bg-teal-600 flex items-center justify-center text-white font-display font-bold text-xs">
-                FS
-              </span>
-              <span className="text-sm font-semibold text-white">FinSight · RBAC + AI Embeddings Standalone Mode</span>
-            </div>
-            <button
-              type="button"
-              onClick={() => setRbacStandaloneMode(false)}
-              className="px-3 py-1.5 text-xs font-medium rounded-lg border border-[#24437A] text-slate-200 hover:bg-[#12264A]"
-            >
-              Back to Sign In
-            </button>
-          </div>
-          <RbacEmbeddingsPage />
-        </div>
-      </div>
-    );
-  }
-
-  if (!firebaseUser) {
+  if (!firebaseUser && rbacRole !== 'admin' && rbacRole !== 'user') {
     return (
       <div className="min-h-screen bg-[#050A14] flex items-center justify-center p-4">
         <div className="w-full max-w-md bg-[#0B1426] border border-[#1E2E4E] rounded-xl p-6 space-y-5 shadow-2xl">
@@ -120,51 +99,71 @@ const AppShell: React.FC = () => {
 
           <div className="space-y-1.5">
             <h2 className="text-sm font-semibold text-slate-100 font-display">
-              Sign in to Practice Workspace
+              Sign in with Role-Based Access Control
             </h2>
             <p className="text-xs text-slate-300 leading-relaxed">
-              Sign in with your Google account to access your firm&apos;s Cloud Firestore compliance records, clients, documents, and AI workflows.
+              Sign in as <strong>CA Admin</strong> (full firm access), <strong>Client</strong> (restricted portal &amp; docs), or test <strong>Guest</strong> (blocked 403 by FastAPI RBAC at <code>127.0.0.1:8000</code>).
             </p>
           </div>
 
-          {authError && (
+          {(authError || rbacError) && (
             <div className="p-3 rounded-lg bg-rose-500/10 border border-rose-500/30 text-xs text-rose-300">
-              {authError}
+              {rbacError || authError}
             </div>
           )}
 
-          <button
-            type="button"
-            disabled={signingIn}
-            onClick={async () => {
-              setSigningIn(true);
-              try {
-                await signInWithGoogle();
-              } finally {
-                setSigningIn(false);
-              }
-            }}
-            className="w-full px-4 py-2.5 text-sm font-semibold text-white bg-teal-600 hover:bg-teal-500 disabled:opacity-60 rounded-lg flex items-center justify-center gap-2.5 transition-colors shadow-lg shadow-teal-950/40"
-          >
-            <svg className="w-4 h-4 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
-              <path
-                fill="currentColor"
-                d="M21.35 11.1h-9.17v2.73h6.51c-.33 3.81-3.5 5.44-6.5 5.44C8.36 19.27 5 16.25 5 12c0-4.1 3.2-7.27 7.2-7.27 3.09 0 4.9 1.97 4.9 1.97L19 4.72S16.56 2 12.1 2C6.42 2 2.03 6.8 2.03 12c0 5.05 4.13 10 10.22 10 5.35 0 9.25-3.67 9.25-9.09 0-1.15-.15-1.81-.15-1.81z"
-              />
-            </svg>
-            <span>{signingIn ? 'Signing in...' : 'Continue with Google'}</span>
-          </button>
+          <div className="space-y-2">
+            <button
+              type="button"
+              disabled={rbacLoading}
+              onClick={() => void loginWithRbac('admin')}
+              className="w-full px-4 py-2.5 text-left rounded-lg bg-purple-600/20 hover:bg-purple-600/30 border border-purple-500/40 transition-colors"
+            >
+              <div className="text-xs font-bold text-purple-200">Sign in as CA Admin (admin role)</div>
+              <div className="text-[11px] text-slate-300">Full access to Command Centre, Clients, Financials, Audit Anomalies &amp; AI</div>
+            </button>
 
-          <button
-            type="button"
-            onClick={() => setRbacStandaloneMode(true)}
-            className="w-full px-4 py-2.5 text-xs font-semibold text-teal-300 bg-[#0E1E3A] hover:bg-[#142950] border border-teal-500/40 rounded-lg transition-colors"
-          >
-            Demo RBAC Access Control &amp; AI Embeddings (FastAPI :8000)
-          </button>
+            <button
+              type="button"
+              disabled={rbacLoading}
+              onClick={() => void loginWithRbac('user')}
+              className="w-full px-4 py-2.5 text-left rounded-lg bg-emerald-600/20 hover:bg-emerald-600/30 border border-emerald-500/40 transition-colors"
+            >
+              <div className="text-xs font-bold text-emerald-200">Sign in as Client (user role)</div>
+              <div className="text-[11px] text-slate-300">Scoped only to Client Portal, Own Documents, Compliance &amp; RBAC Guard</div>
+            </button>
+
+            <button
+              type="button"
+              disabled={rbacLoading}
+              onClick={() => void loginWithRbac('guest')}
+              className="w-full px-4 py-2 text-left rounded-lg bg-amber-600/15 hover:bg-amber-600/25 border border-amber-500/35 transition-colors"
+            >
+              <div className="text-xs font-bold text-amber-200">Test Guest Login (guest role)</div>
+              <div className="text-[11px] text-slate-300">Demonstrates HTTP 403 Forbidden access block</div>
+            </button>
+          </div>
+
+          <div className="border-t border-[#1E2E4E] pt-3">
+            <button
+              type="button"
+              disabled={signingIn}
+              onClick={async () => {
+                setSigningIn(true);
+                try {
+                  await signInWithGoogle();
+                } finally {
+                  setSigningIn(false);
+                }
+              }}
+              className="w-full px-4 py-2 text-xs font-semibold text-white bg-teal-600 hover:bg-teal-500 disabled:opacity-60 rounded-lg flex items-center justify-center gap-2 transition-colors"
+            >
+              <span>{signingIn ? 'Signing in...' : 'Continue with Google (Firebase Auth)'}</span>
+            </button>
+          </div>
 
           <p className="text-[11px] text-slate-500 text-center">
-            Secured by Firebase Authentication &amp; Cloud Firestore Rules
+            Secured by FastAPI JWT RBAC (:8000) &amp; Firebase Firestore Rules
           </p>
         </div>
       </div>
@@ -172,6 +171,38 @@ const AppShell: React.FC = () => {
   }
 
   const renderPage = () => {
+    if (!canAccessSection(activeSection)) {
+      return (
+        <div className="max-w-xl mx-auto mt-10 bg-[#0B1426] border border-rose-500/40 rounded-xl p-6 space-y-4 text-center">
+          <div className="inline-flex px-3 py-1 rounded-full bg-rose-500/15 border border-rose-500/30 text-xs font-bold text-rose-300">
+            HTTP 403 FORBIDDEN — RBAC ACCESS DENIED
+          </div>
+          <h2 className="text-lg font-bold text-white font-display">
+            CA Admin Role Required
+          </h2>
+          <p className="text-xs text-slate-300 leading-relaxed">
+            Your active JWT role (<code>{rbacRole || 'user'}</code>) is scoped to <strong>Client Access</strong> only.
+            Firm-wide dashboards, multi-client ledgers, financial statements, and audit anomalies require the <strong>CA Admin (<code>admin</code>)</strong> role.
+          </p>
+          <div className="flex flex-wrap justify-center gap-2 pt-2">
+            <button
+              type="button"
+              onClick={() => setActiveSection('portal')}
+              className="px-4 py-2 text-xs font-semibold rounded-lg bg-teal-600 hover:bg-teal-500 text-white"
+            >
+              Go to Client Portal
+            </button>
+            <button
+              type="button"
+              onClick={() => void loginWithRbac('admin')}
+              className="px-4 py-2 text-xs font-semibold rounded-lg bg-purple-600/30 hover:bg-purple-600/40 border border-purple-500/40 text-purple-200"
+            >
+              Switch to CA Admin
+            </button>
+          </div>
+        </div>
+      );
+    }
     switch (activeSection) {
       case 'dashboard':
         return <DashboardPage />;
@@ -215,6 +246,44 @@ const AppShell: React.FC = () => {
           onOpenProfileModal={() => setProfileModalOpen(true)}
           onOpenCommandPalette={() => setCommandOpen(true)}
         />
+
+        {rbacRole && (
+          <div className="bg-[#081225] border-b border-[#1E2E4E] px-4 sm:px-6 py-2 flex flex-wrap items-center justify-between gap-2 text-xs">
+            <div className="flex items-center gap-2">
+              <span className={`px-2 py-0.5 rounded-full font-bold uppercase text-[10px] ${
+                rbacRole === 'admin' ? 'bg-purple-500/20 text-purple-300 border border-purple-500/40' : 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40'
+              }`}>
+                {rbacRole === 'admin' ? 'CA Admin (Full Access)' : 'Client (Restricted)'}
+              </span>
+              <span className="text-slate-400">
+                Live JWT RBAC via <code className="text-teal-300">127.0.0.1:8000</code>
+              </span>
+            </div>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => void loginWithRbac('admin')}
+                className="px-2.5 py-1 rounded bg-purple-600/20 hover:bg-purple-600/30 border border-purple-500/40 text-purple-200 font-medium"
+              >
+                Switch to CA Admin
+              </button>
+              <button
+                type="button"
+                onClick={() => void loginWithRbac('user')}
+                className="px-2.5 py-1 rounded bg-emerald-600/20 hover:bg-emerald-600/30 border border-emerald-500/40 text-emerald-200 font-medium"
+              >
+                Switch to Client
+              </button>
+              <button
+                type="button"
+                onClick={() => void signOutUser()}
+                className="px-2.5 py-1 rounded bg-rose-600/15 hover:bg-rose-600/25 border border-rose-500/30 text-rose-300 font-medium"
+              >
+                Sign Out
+              </button>
+            </div>
+          </div>
+        )}
 
         <main className="flex-1 p-4 sm:p-6 max-w-[1600px] w-full mx-auto">
           {renderPage()}

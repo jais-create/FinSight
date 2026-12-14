@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useEffect, useMemo, useState } from 'react';
+import React, { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import {
   User,
   onAuthStateChanged,
@@ -24,6 +24,19 @@ import {
   DEFAULT_PERMISSIONS,
   SMART_ONBOARDING_CHECKLISTS,
 } from '../data/practiceDefaults';
+import {
+  DEMO_ACTIVITIES,
+  DEMO_ANOMALIES,
+  DEMO_CLIENTS,
+  DEMO_COMPLIANCE_TASKS,
+  DEMO_DOCUMENTS,
+  DEMO_DOC_REQUESTS,
+  DEMO_EMPLOYEES,
+  DEMO_FINANCIAL_RECORDS,
+  DEMO_NOTIFICATIONS,
+  DEMO_STAFF_TASKS,
+  DEMO_VALIDATION_ISSUES,
+} from '../data/rbacDemoData';
 import {
   OperationType,
   auth,
@@ -69,6 +82,13 @@ interface PracticeContextValue {
   firestoreReady: boolean;
   signInWithGoogle: () => Promise<void>;
   signOutUser: () => Promise<void>;
+  rbacRole: 'admin' | 'user' | 'guest' | null;
+  rbacToken: string | null;
+  rbacError: string | null;
+  rbacLoading: boolean;
+  loginWithRbac: (role: 'admin' | 'user' | 'guest') => Promise<void>;
+  exitRbacSession: () => void;
+  canAccessSection: (section: NavSection) => boolean;
 
   // Persisted Firestore Collections
   clients: Client[];
@@ -243,6 +263,12 @@ export const PracticeProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   const [firebaseUser, setFirebaseUser] = useState<User | null>(null);
   const [authError, setAuthError] = useState<string | null>(null);
   const [firestoreReady, setFirestoreReady] = useState(false);
+  const [rbacRole, setRbacRole] = useState<'admin' | 'user' | 'guest' | null>(null);
+  const [rbacToken, setRbacToken] = useState<string | null>(null);
+  const [rbacError, setRbacError] = useState<string | null>(null);
+  const [rbacLoading, setRbacLoading] = useState(false);
+  const rbacRoleRef = useRef<'admin' | 'user' | 'guest' | null>(null);
+  rbacRoleRef.current = rbacRole;
 
   const [clients, setClients] = useState<Client[]>([]);
   const [documents, setDocuments] = useState<DocumentRecord[]>([]);
@@ -306,7 +332,7 @@ export const PracticeProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     const unsub = onAuthStateChanged(auth, (user) => {
       setFirebaseUser(user);
       setAuthReady(true);
-      if (!user) {
+      if (!user && !rbacRoleRef.current) {
         setFirestoreReady(false);
         setClients([]);
         setDocuments([]);
@@ -552,9 +578,121 @@ export const PracticeProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     }
   };
 
+  const CLIENT_ALLOWED_SECTIONS: NavSection[] = ['portal', 'documents', 'compliance', 'rbac_guard', 'help'];
+
+  const canAccessSection = (section: NavSection): boolean => {
+    if (firebaseUser || rbacRole === 'admin') return true;
+    if (rbacRole === 'user') return CLIENT_ALLOWED_SECTIONS.includes(section);
+    return false;
+  };
+
+  const loginWithRbac = async (role: 'admin' | 'user' | 'guest') => {
+    setRbacLoading(true);
+    setRbacError(null);
+    const creds: Record<'admin' | 'user' | 'guest', [string, string]> = {
+      admin: ['admin', 'admin123'],
+      user: ['user', 'user123'],
+      guest: ['guest', 'guest123'],
+    };
+    const [username, password] = creds[role];
+    try {
+      const tokenRes = await fetch('http://127.0.0.1:8000/token', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: new URLSearchParams({ username, password }),
+      });
+      const tokenData = await tokenRes.json();
+      if (!tokenRes.ok) {
+        setRbacError(`HTTP ${tokenRes.status}: ${tokenData.detail || 'Authentication failed'}`);
+        return;
+      }
+
+      const verifyRes = await fetch('http://127.0.0.1:8000/verify?required_role=user', {
+        headers: { Authorization: `Bearer ${tokenData.access_token}` },
+      });
+      const verifyData = await verifyRes.json();
+      if (!verifyRes.ok) {
+        setRbacRole(null);
+        setRbacToken(null);
+        const msg = `RBAC Blocked (HTTP ${verifyRes.status}): ${verifyData.detail}`;
+        setRbacError(msg);
+        addToast('RBAC Access Denied', msg, 'error');
+        return;
+      }
+
+      setRbacToken(tokenData.access_token);
+      setRbacRole(role);
+      setEmployees(DEMO_EMPLOYEES);
+      if (role === 'admin') {
+        setClients(DEMO_CLIENTS);
+        setDocuments(DEMO_DOCUMENTS);
+        setComplianceTasks(DEMO_COMPLIANCE_TASKS);
+        setStaffTasks(DEMO_STAFF_TASKS);
+        setDocRequests(DEMO_DOC_REQUESTS);
+        setValidationIssues(DEMO_VALIDATION_ISSUES);
+        setFinancialRecords(DEMO_FINANCIAL_RECORDS);
+        setAnomalies(DEMO_ANOMALIES);
+        setNotifications(DEMO_NOTIFICATIONS);
+        setActivities(DEMO_ACTIVITIES);
+        setCurrentEmployeeId(DEMO_EMPLOYEES[0].id);
+        setPreviewClientId(DEMO_CLIENTS[0].id);
+        setActiveSectionState('dashboard');
+        setIsDemoClientMode(false);
+        addToast('Signed in as CA Admin', 'Full FinSight CA Practice access granted via FastAPI JWT.', 'success');
+      } else {
+        const clientId = 'cli-demo-1';
+        setClients(DEMO_CLIENTS.filter((c) => c.id === clientId));
+        setDocuments(DEMO_DOCUMENTS.filter((d) => d.clientId === clientId));
+        setComplianceTasks(DEMO_COMPLIANCE_TASKS.filter((t) => t.clientId === clientId));
+        setStaffTasks([]);
+        setDocRequests(DEMO_DOC_REQUESTS.filter((r) => r.clientId === clientId));
+        setValidationIssues([]);
+        setFinancialRecords([]);
+        setAnomalies([]);
+        setNotifications(DEMO_NOTIFICATIONS);
+        setActivities(DEMO_ACTIVITIES.filter((a) => a.clientId === clientId));
+        setPreviewClientId(clientId);
+        setActiveSectionState('portal');
+        setIsDemoClientMode(true);
+        addToast('Signed in as Client', 'Access scoped strictly to Aarav Traders Client Portal.', 'info');
+      }
+    } catch (err) {
+      const msg = `Cannot reach FastAPI RBAC server at http://127.0.0.1:8000 (${err instanceof Error ? err.message : String(err)})`;
+      setRbacError(msg);
+      addToast('RBAC Server Unreachable', msg, 'error');
+    } finally {
+      setRbacLoading(false);
+    }
+  };
+
+  const exitRbacSession = () => {
+    setRbacRole(null);
+    setRbacToken(null);
+    setRbacError(null);
+    setClients([]);
+    setDocuments([]);
+    setComplianceTasks([]);
+    setStaffTasks([]);
+    setDocRequests([]);
+    setValidationIssues([]);
+    setFinancialRecords([]);
+    setAnomalies([]);
+    setNotifications([]);
+    setActivities([]);
+    setEmployees([]);
+    setActiveSectionState('dashboard');
+    setIsDemoClientMode(false);
+  };
+
   const signOutUser = async () => {
+    if (rbacRoleRef.current && !firebaseUser) {
+      exitRbacSession();
+      addToast('Signed out', 'RBAC demo session ended.', 'info');
+      return;
+    }
     try {
       await signOut(auth);
+      exitRbacSession();
       addToast('Signed out', 'Your FinSight Firebase session has ended.', 'info');
     } catch (err) {
       addToast(
@@ -566,14 +704,16 @@ export const PracticeProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   };
 
   const currentUser: Employee = useMemo(() => {
-    const found = employees.find((e) => e.id === currentEmployeeId) || employees[0];
+    const found = rbacRole === 'user' ? undefined : employees.find((e) => e.id === currentEmployeeId) || employees[0];
     if (found) return found;
     const fallbackName =
-      firebaseUser?.displayName || firebaseUser?.email?.split('@')[0] || 'CA Partner';
+      rbacRole === 'user'
+        ? 'Aarav Traders (Client)'
+        : firebaseUser?.displayName || firebaseUser?.email?.split('@')[0] || 'CA Partner';
     return {
       id: firebaseUser?.uid || 'emp-pending',
       name: fallbackName,
-      role: 'Partner',
+      role: rbacRole === 'user' ? 'Tax Associate' : 'Partner',
       email: firebaseUser?.email || '',
       phone: '',
       department: 'Practice Management',
@@ -778,6 +918,8 @@ export const PracticeProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         handleFirestoreError(err, OperationType.WRITE, `firms/${firmUid}/clients/${newClient.id}`);
         throw err;
       });
+    } else {
+      setClients((prev) => [newClient, ...prev]);
     }
 
     addToast(
@@ -913,6 +1055,8 @@ export const PracticeProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         .catch((err) =>
           handleFirestoreError(err, OperationType.WRITE, `firms/${firmUid}/documents/${newDoc.id}`)
         );
+    } else {
+      setDocuments((prev) => [newDoc, ...prev]);
     }
 
     addToast('Document recorded', `${newDoc.name} saved to Firestore.`);
@@ -2050,6 +2194,13 @@ export const PracticeProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         firestoreReady,
         signInWithGoogle,
         signOutUser,
+        rbacRole,
+        rbacToken,
+        rbacError,
+        rbacLoading,
+        loginWithRbac,
+        exitRbacSession,
+        canAccessSection,
         clients,
         documents,
         complianceTasks,
